@@ -1,12 +1,12 @@
 # Reverse-engineering scratch data (contains extracted proprietary assets)
-.tools/
-analysis/
+/.tools/
+/analysis/
 
 # Build output
 **/bin/
 **/obj/
-artifacts/
-.vs/
+/artifacts/
+/.vs/
 *.user
 *.suo
 *.tmp
