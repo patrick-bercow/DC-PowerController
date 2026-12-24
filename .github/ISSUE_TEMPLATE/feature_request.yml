@@ -1,0 +1,49 @@
+name: 功能建议
+description: 提出使用场景、改进建议或新分析指标
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎描述真实使用场景。涉及硬件控制的新功能，请同时说明安全边界和失败路径。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的使用场景
+      description: 现在哪里不方便？为什么重要？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你的建议
+      description: 可以描述交互、数据来源、阈值或期望输出。
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 相关区域
+      options:
+        - 控制与输出程序
+        - 配置库 / 测试规格
+        - 会话与分析工作台
+        - 电池体检
+        - 安全护栏 / 看门狗
+        - 串口 / 协议 / 模拟器
+        - 文档 / 开发体验
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 替代方案与风险（可选）
+      description: 是否有更简单的做法？涉及硬件时，最坏情况是什么？
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交检查
+      options:
+        - label: 我已搜索过已有 Issue，并确认没有附带凭据、真实序列号或个人路径。
+          required: true

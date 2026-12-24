@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish GitHub Release
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run tests
+        run: dotnet test .\tests\Riden.Core.Tests\Riden.Core.Tests.csproj -c Release
+
+      - name: Publish self-contained single-file win-x64
+        run: >
+          dotnet publish .\src\Riden.Desktop\Riden.Desktop.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false
+          -o publish\win-x64
+
+      - name: Package release files and checksums
+        shell: pwsh
+        run: |
+          $dir = 'publish\win-x64'
+          Copy-Item 'LICENSE' "$dir\LICENSE.txt"
+          Copy-Item 'README.md' "$dir\README.md"
+          Copy-Item 'THIRD-PARTY-NOTICES.md' "$dir\THIRD-PARTY-NOTICES.md"
+          $exe = Get-Item "$dir\DC-PowerController.exe"
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content "$dir\SHA256SUMS.txt" -Encoding ascii
+          $version = $env:GITHUB_REF_NAME
+          $zip = "DC-PowerController-$version-win-x64.zip"
+          Compress-Archive -Path "$dir\*" -DestinationPath $zip -Force
+          "ZIP_SHA256=$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Output "EXE_SHA256=$hash"
+          Write-Output "ZIP=$zip"
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "DC-PowerController-$env:GITHUB_REF_NAME-win-x64.zip"
+          gh release create $env:GITHUB_REF_NAME `
+            publish\win-x64\DC-PowerController.exe `
+            publish\win-x64\SHA256SUMS.txt `
+            $zip `
+            --title "DC Power Controller $env:GITHUB_REF_NAME" `
+            --generate-notes `
+            --verify-tag

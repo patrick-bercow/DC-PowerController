@@ -1,0 +1,26 @@
+# Reverse-engineering scratch data (contains extracted proprietary assets)
+.tools/
+analysis/
+
+# Build output
+**/bin/
+**/obj/
+artifacts/
+.vs/
+*.user
+*.suo
+*.tmp
+.env
+.env.*
+!.env.example
+
+# Local test output
+TestResults/
+coverage/
+coverage*.xml
+*.trx
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log

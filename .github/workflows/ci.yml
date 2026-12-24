@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & test (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore .\DC-PowerController.sln
+
+      - name: Build (Release)
+        run: dotnet build .\DC-PowerController.sln -c Release --no-restore
+
+      - name: Run core tests
+        run: dotnet test .\tests\Riden.Core.Tests\Riden.Core.Tests.csproj -c Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
+  publish-smoke:
+    name: Self-contained publish
+    needs: build-and-test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish single-file win-x64
+        run: >
+          dotnet publish .\src\Riden.Desktop\Riden.Desktop.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false
+          -o publish\win-x64
+
+      - name: Record checksum
+        shell: pwsh
+        run: |
+          $exe = Get-Item 'publish\win-x64\DC-PowerController.exe'
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content 'publish\win-x64\SHA256SUMS.txt' -Encoding ascii
+          Get-Content 'publish\win-x64\SHA256SUMS.txt'
+
+      - name: Upload publish artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DC-PowerController-win-x64
+          path: publish/win-x64/
+          if-no-files-found: error

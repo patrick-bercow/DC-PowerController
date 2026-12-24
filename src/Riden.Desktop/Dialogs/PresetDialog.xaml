@@ -1,0 +1,123 @@
+<Window x:Class="Riden.Desktop.Dialogs.PresetDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="快捷预设"
+        Width="470" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource SurfaceBrush}"
+        Foreground="{StaticResource BodyBrush}"
+        FontFamily="{StaticResource UiFont}"
+        FontSize="13"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            ResizeBorderThickness="0"
+                            GlassFrameThickness="0"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource SurfaceBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="22,18,10,13" Background="Transparent"
+                  MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="QUICK PRESET" Style="{StaticResource Eyebrow}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="{Binding IndexTitle}" Style="{StaticResource PageTitle}" FontSize="22" />
+                        <TextBlock Text="  ·  设备快捷预设" Foreground="{StaticResource MutedBrush}" FontSize="13"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,3" />
+                    </StackPanel>
+                </StackPanel>
+                <Button Grid.Column="1" Style="{StaticResource WindowButton}" Content="✕" ToolTip="关闭"
+                        Click="CancelButton_Click" VerticalAlignment="Top" />
+            </Grid>
+
+            <StackPanel Grid.Row="1" Margin="22,2,22,16">
+                <TextBlock Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                           Text="修改该预设槽的目标设定与保护值。保存和立即应用是两个独立选项，可以在下方分别勾选。" />
+
+                <Grid Margin="0,16,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="设定电压 (V)" Style="{StaticResource CaptionText}" />
+                        <TextBox Margin="0,5,0,0" Height="42" MinHeight="42" FontSize="16" FontWeight="SemiBold"
+                                 TextAlignment="Right" Padding="10,6"
+                                 Text="{Binding VoltageText, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="设定电流 (A)" Style="{StaticResource CaptionText}" />
+                        <TextBox Margin="0,5,0,0" Height="42" MinHeight="42" FontSize="16" FontWeight="SemiBold"
+                                 TextAlignment="Right" Padding="10,6"
+                                 Text="{Binding CurrentText, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="过压保护 OVP (V)" Style="{StaticResource CaptionText}" />
+                        <TextBox Margin="0,5,0,0" Height="42" MinHeight="42" FontSize="16" FontWeight="SemiBold"
+                                 TextAlignment="Right" Padding="10,6"
+                                 Text="{Binding OvpText, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="过流保护 OCP (A)" Style="{StaticResource CaptionText}" />
+                        <TextBox Margin="0,5,0,0" Height="42" MinHeight="42" FontSize="16" FontWeight="SemiBold"
+                                 TextAlignment="Right" Padding="10,6"
+                                 Text="{Binding OcpText, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Margin="0,12,0,0">
+                    <TextBlock Text="电流量程" Style="{StaticResource CaptionText}" />
+                    <ComboBox Margin="0,5,0,0"
+                              ItemsSource="{Binding RangeOptions}"
+                              DisplayMemberPath="Label"
+                              SelectedValuePath="Value"
+                              SelectedValue="{Binding SelectedRange, Mode=TwoWay}" />
+                </StackPanel>
+
+                <Border Background="{StaticResource SubtleFillBrush}" CornerRadius="10" Padding="13,11" Margin="0,16,0,0">
+                    <StackPanel>
+                        <CheckBox Content="保存到设备预设区（覆盖当前槽位）" IsChecked="{Binding SaveToDevice}" />
+                        <CheckBox Content="关闭对话框后立即应用到当前输出" IsChecked="{Binding ApplyToOutput}" Margin="0,9,0,0" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource MicroText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                           Text="{Binding HintText}" />
+            </StackPanel>
+
+            <Border Grid.Row="2" Background="{StaticResource SurfaceAltBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource SecondaryButton}" Content="取消" Width="82" Margin="0,0,8,0"
+                            Click="CancelButton_Click" IsCancel="True" />
+                    <Button Style="{StaticResource PrimaryButton}" Content="确定" Width="92"
+                            Click="ConfirmButton_Click" IsDefault="True"
+                            AutomationProperties.AutomationId="PresetConfirmButton" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

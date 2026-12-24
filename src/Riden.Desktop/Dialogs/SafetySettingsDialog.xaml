@@ -1,0 +1,129 @@
+<Window x:Class="Riden.Desktop.Dialogs.SafetySettingsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="安全护栏"
+        Width="540" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource SurfaceBrush}"
+        Foreground="{StaticResource BodyBrush}"
+        FontFamily="{StaticResource UiFont}"
+        FontSize="13"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource SurfaceBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="22,18,10,13" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="SAFETY GUARDRAILS" Style="{StaticResource Eyebrow}" />
+                    <TextBlock Text="安全护栏与看门狗" Style="{StaticResource PageTitle}" FontSize="22" Margin="0,4,0,0" />
+                    <TextBlock Text="在开启输出之前拦截超限设定，并为断线、超时和软启动提供保护。" Style="{StaticResource CaptionText}" Margin="0,4,0,0" />
+                </StackPanel>
+                <Button Grid.Column="1" Style="{StaticResource WindowButton}" Content="✕" ToolTip="关闭"
+                        Click="CancelButton_Click" VerticalAlignment="Top" />
+            </Grid>
+
+            <StackPanel Grid.Row="1" Margin="22,2,22,16">
+                <Border Background="{StaticResource SubtleFillBrush}" CornerRadius="10" Padding="13,11">
+                    <TextBlock FontSize="12" LineHeight="19" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
+                               Text="这些是软件层的护栏，不会改写电源的硬件保护寄存器。超过上限的目标值可以被保存在配置中，但在解除限制前无法开启输出。" />
+                </Border>
+
+                <TextBlock Text="设定上限" Style="{StaticResource CardTitle}" FontSize="13.5" Margin="0,15,0,0" />
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="44" />
+                        <RowDefinition Height="10" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="44" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Grid.Column="0">
+                        <TextBlock Text="最大允许电压 (V)" Style="{StaticResource CaptionText}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="2">
+                        <TextBlock Text="最大允许电流 (A)" Style="{StaticResource CaptionText}" />
+                    </StackPanel>
+                    <TextBox Grid.Row="1" Grid.Column="0" Height="42" MinHeight="42" Margin="0,5,0,0" FontSize="15" Padding="10,4"
+                             TextAlignment="Right" Text="{Binding MaxVoltageText, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox Grid.Row="1" Grid.Column="2" Height="42" MinHeight="42" Margin="0,5,0,0" FontSize="15" Padding="10,4"
+                             TextAlignment="Right" Text="{Binding MaxCurrentText, UpdateSourceTrigger=PropertyChanged}" />
+                    <StackPanel Grid.Row="3" Grid.Column="0">
+                        <TextBlock Text="最大允许功率 (W，0 = 不限)" Style="{StaticResource CaptionText}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="3" Grid.Column="2">
+                        <TextBlock Text="最大连续输出时长 (分钟，0 = 不限)" Style="{StaticResource CaptionText}" />
+                    </StackPanel>
+                    <TextBox Grid.Row="4" Grid.Column="0" Height="42" MinHeight="42" Margin="0,5,0,0" FontSize="15" Padding="10,4"
+                             TextAlignment="Right" Text="{Binding MaxPowerText, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox Grid.Row="4" Grid.Column="2" Height="42" MinHeight="42" Margin="0,5,0,0" FontSize="15" Padding="10,4"
+                             TextAlignment="Right" Text="{Binding MaxOnMinutesText, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+
+                <Border Background="{StaticResource SubtleFillBrush}" CornerRadius="10" Padding="13,11" Margin="0,14,0,0">
+                    <StackPanel>
+                        <CheckBox Content="开启输出前检查输入电压余量（目标电压 + 1 V）" IsChecked="{Binding CheckInputHeadroom}" />
+                        <CheckBox Content="启用软启动：从 0 V 平滑升至目标电压" IsChecked="{Binding SoftStartEnabled}" Margin="0,9,0,0" />
+                        <Grid Margin="22,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="软启动时长" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                            <Slider Grid.Column="1" Margin="10,0,8,0" Minimum="100" Maximum="3000" TickFrequency="100"
+                                    IsSnapToTickEnabled="True" Value="{Binding SoftStartDurationValue}" IsEnabled="{Binding SoftStartEnabled}" />
+                            <TextBlock Grid.Column="2" Text="{Binding SoftStartDurationText}" FontFamily="{StaticResource MonoFont}"
+                                       Width="52" TextAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text=" ms" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="10" Padding="13,11" Margin="0,12,0,0">
+                    <StackPanel>
+                        <CheckBox Content="断线 / 断开 / 退出时自动关闭输出（看门狗）" IsChecked="{Binding AutoOutputOffOnDisconnect}" FontWeight="SemiBold" />
+                        <TextBlock Margin="23,6,0,0" FontSize="11.5" LineHeight="18" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
+                                   Text="连接仍然可用时，程序会先写入“关闭输出”再断开；若 USB 已物理断开则无法送达，只能提示手动关闭。程序运行期间也会按最大连续输出时长自动关闭输出。" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <Border Grid.Row="2" Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,1,0,0" Padding="16,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource MicroText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Text="{Binding SummaryPreview}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button Style="{StaticResource SecondaryButton}" Content="取消" Width="82" Margin="0,0,8,0"
+                                Click="CancelButton_Click" IsCancel="True" />
+                        <Button Style="{StaticResource PrimaryButton}" Content="保存设置" Width="98"
+                                Click="ConfirmButton_Click" IsDefault="True" AutomationProperties.AutomationId="SafetySaveButton" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
