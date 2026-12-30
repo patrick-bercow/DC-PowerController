@@ -88,4 +88,90 @@ public class WifiTransportTests
         Assert.Contains("Communication Interface", error.Message);
         Assert.InRange(watch.Elapsed.TotalSeconds, 0.5, 5);
     }
+
+    [Fact]
+    public async Task WifiTransport_KeepsListenerForReconnectAfterDisconnect()
+    {
+        var port = GetFreeTcpPort();
+        using var transport = new WifiServerTransport(port, acceptTimeoutSeconds: 10);
+        transport.EnsureListening();
+        using var module1 = new SimulatedWifiModule();
+        using var client1 = new RidenClient(transport, ownsTransport: false);
+        var firstConnect = Task.Run(() => client1.Connect("WIFI", 115200, 1, false));
+        await ConnectModuleAsync(module1, port);
+        var firstInfo = await firstConnect.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(60125, firstInfo.ProductId);
+
+        client1.Disconnect();
+        module1.Dispose();
+        Assert.True(transport.IsListening);
+
+        using var module2 = new SimulatedWifiModule();
+        using var client2 = new RidenClient(transport, ownsTransport: false);
+        var secondConnect = Task.Run(() => client2.Connect("WIFI", 115200, 1, false));
+        await ConnectModuleAsync(module2, port);
+        var secondInfo = await secondConnect.WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal(60125, secondInfo.ProductId);
+        Assert.Equal("127.0.0.1", transport.RemoteAddress);
+        client2.SetVoltageCurrent(5.0, 0.2);
+        var status = client2.ReadStatus();
+        Assert.Equal(5.0, status.SetVoltage, 3);
+        Assert.Equal(0.2, status.SetCurrent, 4);
+    }
+
+    [Fact]
+    public async Task WifiTransport_SessionCancellationUnblocksPendingWait()
+    {
+        var port = GetFreeTcpPort();
+        using var cts = new CancellationTokenSource();
+        using var transport = new WifiServerTransport(port, acceptTimeoutSeconds: 0, cancellationToken: cts.Token);
+        transport.EnsureListening();
+        using var client = new RidenClient(transport, ownsTransport: false);
+        var connectTask = Task.Run(() => client.Connect("WIFI", 115200, 1, false));
+        await Task.Delay(200);
+
+        var watch = Stopwatch.StartNew();
+        cts.Cancel();
+        var error = await Assert.ThrowsAnyAsync<Exception>(async () => await connectTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        watch.Stop();
+
+        Assert.True(error is OperationCanceledException || error.GetBaseException() is OperationCanceledException,
+            $"Unexpected cancellation exception: {error}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"Cancellation took {watch.Elapsed}.");
+        Assert.True(transport.IsListening, "Cancelling the session token should not tear down the listener by itself.");
+    }
+
+    [Fact]
+    public async Task WifiTransport_DisposeUnblocksPendingWait()
+    {
+        var port = GetFreeTcpPort();
+        using var transport = new WifiServerTransport(port, acceptTimeoutSeconds: 0);
+        transport.EnsureListening();
+        using var client = new RidenClient(transport, ownsTransport: false);
+        var connectTask = Task.Run(() => client.Connect("WIFI", 115200, 1, false));
+        await Task.Delay(200);
+
+        transport.Dispose();
+        var error = await Assert.ThrowsAnyAsync<Exception>(async () => await connectTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(error is OperationCanceledException || error.GetBaseException() is OperationCanceledException,
+            $"Unexpected disposal exception: {error}");
+        Assert.False(transport.IsListening);
+    }
+
+    private static async Task ConnectModuleAsync(SimulatedWifiModule module, int port)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await module.ConnectAsync("127.0.0.1", port);
+                return;
+            }
+            catch (SocketException) when (attempt < 80)
+            {
+                await Task.Delay(50);
+            }
+        }
+    }
 }

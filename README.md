@@ -4,7 +4,7 @@
 ![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4.svg)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%20x64-2563EB.svg)
 
-面向 **RIDEN RD6012P** 的现代企业级控制台。协议内核兼容 `RidenPowerSupply v1.0.0.19`，界面是浅色工作台 + 深色导航栏。1.5 新增 **WiFi 无线控制**：内置 TCP 8080 监听，接收原厂 WiFi 模块主动连接并复用同一套 Modbus 控制、安全护栏、会话与分析。
+面向 **RIDEN RD6012P** 的现代企业级控制台。协议内核兼容 `RidenPowerSupply v1.0.0.19`，界面是浅色工作台 + 深色导航栏。1.5 新增 **WiFi 无线控制**：内置 TCP 8080 监听，点击一次即可持续等待原厂 WiFi 模块主动连接，握手失败自动重试、断线自动重连，并复用同一套 Modbus 控制、安全护栏、会话与分析。
 
 > 本项目是非官方实现，与 RIDEN / 睿登科技没有隶属、授权或背书关系。目标程序只用于互操作性分析，没有被打包进本仓库或发布包。
 
@@ -18,11 +18,16 @@
 
 RD6012P 的 WiFi 功能只存在于 W 版或加装原厂 WiFi 小板的设备。原厂模块是 **TCP 客户端**，会主动连接已配置的 Server IP 的 **TCP 8080**，连接后传输与 USB 相同的 Modbus RTU 字节帧。
 
-- 我们的客户端新增 `WifiServerTransport`：在 `0.0.0.0:8080` 监听最多 30 秒，接收一个模块连接；之后原有的 `RidenClient`、安全护栏、看门狗、会话、分析、电池体检全部照常复用。
-- “运行总览”的连接卡片新增 **连接 WiFi 模块** 按钮和本机 IPv4 / 端口提示；连接后顶部徽章显示 **WiFi 设备在线**，左下角显示 `WiFi · RD6012P`。
-- 使用步骤：① 用原厂工具完成一次 WiFi 配网，把 **Server IP** 指向本机；② 设备菜单 `Communication Interface` 选 **WiFi**，退出保存并重启；③ 关闭原厂工具（8080 不能被两个程序占用）；④ 在软件里点击“连接 WiFi 模块”，按提示重启设备即可。
+- **只需点击一次。** 点击 **连接 WiFi 模块** 后，程序在 `0.0.0.0:8080` 持续监听，不再有 30 秒限制；可以随时给设备上电/重启，或让模块自行重连。等待时显示 **等待 WiFi 模块**，连接卡片和右上角都有 **取消等待**。
+- 模块连入但尚不能完成握手时，自动关闭这次连接并继续监听；链路断开时轮询失败后自动进入 **WiFi 重连中**，模块恢复后自动重新握手和采样。两者都不需要用户再点连接。
+- 断线前若输出开启且启用了安全看门狗，自动重连成功后会先关闭输出再恢复采样；未启用看门狗时会提示核对设备输出。若在等待重连期间取消或退出且断线前输出开启，会先要求确认输出安全。
+- 同一 WiFi 会话复用同一个监听 socket 和 `WifiServerTransport`；之后原有的 `RidenClient`、安全护栏、看门狗、会话、分析、电池体检全部照常复用。
+- “运行总览”连接卡片显示本机候选 IPv4/端口提示；连接后顶部徽章显示 **WiFi 设备在线**，左下角显示 `WiFi · RD6012P`。
+- 使用步骤：① 用原厂工具完成一次 WiFi 配网，把 **Server IP** 指向本机；② 设备菜单 `Communication Interface` 选 **WiFi**，退出保存并重启；③ 关闭原厂工具（8080 不能被两个程序占用）；④ 点击一次“连接 WiFi 模块”；如设备已开机而模块不重连，重启一次设备即可，无需再次点击。
 - **Windows 防火墙**必须允许本程序 TCP 8080 入站；当前 Wi-Fi 网络若为“公用”，可能还需要把网络设为“专用”或允许公用网络入站。该设置需要管理员/系统确认，本软件不会绕过防火墙。
-- **仍未实现 ESP-Touch 配网**：本版只做已配网模块的控制接入；首次配网仍用原厂工具/设备流程。当前仅通过本地回环模拟模块验证 TCP 链路（40/40 核心测试通过），**尚未完成真实 WiFi 模块真机连接验证**。
+- **仍未实现 ESP-Touch 配网**：本版只做已配网模块的控制接入；首次配网仍用原厂工具/设备流程。当前仅通过本地回环模拟模块和离屏 WPF harness 验证 TCP 链路、等待、重试与断线重连（43/43 核心测试通过），**尚未完成真实 WiFi 模块真机连接验证**。
+
+![等待 WiFi 模块：持续监听、可取消，不会反复要求用户点击](docs/screenshots/wifi-waiting.png)
 
 完整步骤、排查清单、协议依据与安全边界见 [docs/WIFI.md](docs/WIFI.md)。
 
@@ -150,7 +155,7 @@ RD6012P 硬件有电池充电功能：电池端子、电池连接检测、外置
 
 从 GitHub Releases 下载 Windows x64 自包含单文件或 zip 包（发布附件由 `.github/workflows/release.yml` 构建）。单文件自带 .NET Runtime 与 SQLite 原生库，不需要单独安装 .NET。仓库本身不提交 `artifacts/` 下的编译产物。
 
-本次构建：**版本 1.5.0.0**，**72,940,104** 字节，SHA-256 `ccf19d913db945e714dc46eb716e8c232396d2d370d392a67268c657b205341b`。
+本次构建：**版本 1.5.0.0**，**72,944,928** 字节，SHA-256 `dd7f9bf8bc8bf714d3378fc469c78f1241ae699ee853bbf21d86bb8f4c7bdb8d`。
 
 ### 没有硬件时
 
@@ -170,8 +175,9 @@ RD6012P 硬件有电池充电功能：电池端子、电池连接检测、外置
 
 1. 确认设备为 W 版或装有原厂 WiFi 模块，并已用原厂工具配网（Server IP 指向本机；模块仅支持 2.4GHz WiFi）。
 2. 在设备菜单把 `Communication Interface` 改为 **WiFi**，退出保存后重启；此时 USB 串口不再通信。
-3. 关闭原厂工具，在“运行总览”点击 **连接 WiFi 模块**，软件监听本机 TCP 8080 最多 30 秒；必要时再重启设备。
-4. Windows 防火墙需允许本程序 TCP 8080 入站。连接成功后功能与 USB 模式相同。
+3. 关闭原厂工具，在“运行总览”点击一次 **连接 WiFi 模块**。软件持续监听本机 TCP 8080；之后给设备上电/重启即可，无需反复点击。
+4. 设备重启或 WiFi 中断后会自动重连；状态显示“WiFi 重连中”。等待时可在连接卡片或右上角点“取消等待”。
+5. Windows 防火墙需允许本程序 TCP 8080 入站。连接成功后功能与 USB 模式相同。
 
 详见 [docs/WIFI.md](docs/WIFI.md)。
 
@@ -207,7 +213,7 @@ src/Riden.Desktop/
   Dialogs/       PresetDialog、RecipeDialog、TestSpecDialog、SafetySettingsDialog、SessionInfoDialog、BatteryProfileDialog
   ViewModels/    MainViewModel（含 LibraryAndSessions、Analytics、Battery、Wifi partial）、SessionListItem
   Themes/        Theme.xaml
-tests/Riden.Core.Tests/   40 项 xUnit 测试
+tests/Riden.Core.Tests/   43 项 xUnit 测试
 docs/                     DESIGN.md、ANALYTICS.md、BATTERY_HEALTH.md、WIFI.md、REVERSE_ENGINEERING.md、screenshots/
 ```
 
@@ -224,7 +230,7 @@ dotnet publish .\src\Riden.Desktop\Riden.Desktop.csproj -c Release -r win-x64 --
   -p:IncludeNativeLibrariesForSelfExtract=true -o .\artifacts\win-x64
 ```
 
-本次验证环境：.NET SDK 8.0.428，Windows x64。核心测试 **40/40 通过**。1.3 的测试覆盖测试规格、稳态统计/Cpk、异常规则、电池充电积分、基线比较和 SQLite 旧表迁移；1.4 新增 7 项电池体检测试；1.5 新增 3 项 WiFi 传输测试（本地回环模拟模块握手/身份/批量写入/状态读取、8080 端口占用明确报错、无模块时超时排查提示）。
+本次验证环境：.NET SDK 8.0.428，Windows x64。核心测试 **43/43 通过**。1.3 的测试覆盖测试规格、稳态统计/Cpk、异常规则、电池充电积分、基线比较和 SQLite 旧表迁移；1.4 新增 7 项电池体检测试；1.5 新增 6 项 WiFi 传输测试（回环握手/身份/批量写入/状态读取、8080 占用报错、低层等待超时提示、断线后复用同一 listener 再次连接并读写、取消会话令牌立刻解除等待、Dispose 解除等待）。
 
 1.4 离屏 WPF 快照 harness（被忽略的 `.tools/UiSnapshot`，不属于发布包）以隔离数据目录运行，验证：
 
@@ -234,7 +240,7 @@ dotnet publish .\src\Riden.Desktop\Riden.Desktop.csproj -c Release -r win-x64 --
 - 分析工作台加载预置的 5 V 夜间批次会话：`正常`、测试判定 `通过`、3 项检查（含 `Cpk 16.67`）、6 项基线比较（0.019 Wh vs 基线 0.015 Wh，高于基线 27.3%）、1 条可解释的温升提示；
 - 预置的 3S 电池充电会话：`充电观察：趋势可供参考`，充入 `0.0108 Ah / 0.1321 Wh`，电池电压 `11.90 → 12.48 V`，探头最高 `36.0 °C`，测试判定 `通过`，并显示“不能判定 SoH”的边界文案；
 - 预置 1 个 `3S 2.5Ah NMC 测试电池` 档案、2 条同档案基线和 1 条“快升压/掉电快观察”会话：页面状态 `需关注`，CC 升压 `100.0 mV/(min·A)`（基线中位数 54.6，约高 83%），充入 `0.1333 Ah`（基线中位数 0.2444 Ah，−45%），静置压降 `+1.20 V/h`（基线中位数 `0.18 V/h`），3 条数值证据发现，参考基线为 2 次同档案充电；
-- 1.5 WiFi 回环验证：真实 `MainViewModel.ConnectWifiAsync()` 监听 8080，`SimulatedWifiModule` 作为 TCP 客户端连入并完成握手/轮询；顶部显示 `WiFi 设备在线`、`WiFi · RD6012P`，生成 WiFi 截图；
+- 1.5 WiFi 单次点击与重连验证（`--wifi-ux`）：真实 `MainViewModel.ConnectWifiAsync()` 一次点击后无模块仍保持等待并显示取消入口；只建立 TCP 而不回答握手的模拟模块触发自动重试，不结束点击任务；真正的 `SimulatedWifiModule` 连入后完成握手和输出控制；强制断开 TCP 后自动进入 `WiFi 重连中`，新模块连入后自动恢复、看门狗关闭断线前开启的输出、恢复 1 Hz 采样；断开后 TCP 8080 释放；再次点击进入等待后，即使模拟模块只建立 TCP 而不应答握手，点击取消也能立即打断握手并恢复空闲状态。生成 `wifi-waiting.png`、`wifi-connected.png`、`wifi-reconnecting.png`、`wifi-reconnected.png`；
 - 1360 × 860 与 1240 × 720 两种窗口尺寸。
 - **真机连接验证（2026-12-21）**：内置串口枚举找到了 CH340 串口；真实 `MainViewModel.ConnectRealAsync()` 握手与身份读取成功（`RD6012P / V1.55 / 60125`，序列号已脱敏），状态读取成功（当时输出关闭、设定 7.350 V / 0.400 A、输入 68.02 V、CV、保护正常），正常断开成功。
 
@@ -243,7 +249,7 @@ dotnet publish .\src\Riden.Desktop\Riden.Desktop.csproj -c Release -r win-x64 --
 ## 范围与限制
 
 - 未实现：固件刷写、开机 Logo 烧录、**ESP-Touch WiFi 配网**（首次配网仍用原厂工具/设备流程）、RS485 多机扫描、厂家校准、在线升级。
-- WiFi 控制只支持已完成配网的原厂模块，一次一个连接；本版本仅在本地回环模拟模块上验证，**尚未在真实 WiFi 模块/电源 WiFi 模式上验证**。需要用户切换设备通讯接口为 WiFi、重启并允许 Windows 防火墙 8080 入站后再测试。协议为局域网明文，无认证/加密，禁止暴露到公网。
+- WiFi 控制只支持已完成配网的原厂模块，一次一个连接；本版本仅在本地回环模拟模块与离屏 WPF harness 上验证（含持续等待、握手自动重试、断线自动重连和重连看门狗），**尚未在真实 WiFi 模块/电源 WiFi 模式上验证**。需要用户切换设备通讯接口为 WiFi、重启并允许 Windows 防火墙 8080 入站后再测试。协议为局域网明文，无认证/加密，禁止暴露到公网。
 - 电池部分的 1.3 “充电观察”和 1.4 “电池体检”都是行为筛查，不是内阻仪、容量测试或 SoH 诊断，也不输出健康度百分比；无法替代受控容量测试、电子负载和硬件保护。快升压与掉电快需要 ≥2 次同档案历史基线，且需起始电压/温度/充电电流相近。真实电池上的“输出关闭后电池遥测是否持续刷新”尚未验证；无法取得静置数据时会明确提示，不当作正常。
 - 软件护栏是尽力而为：USB 已物理断开时无法送达关闭命令，只能明确提示用户手动检查。
 - 1 Hz 遥测不支持毫秒级瞬态、纹波、冲击电流分析；自动规则阈值是透明、保守的工程启发式，不是标准认证结论。

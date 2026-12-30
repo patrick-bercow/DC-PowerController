@@ -158,18 +158,27 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 OnPropertyChanged(nameof(IsSerialConfigEnabled));
                 OnPropertyChanged(nameof(CanControl));
+                OnPropertyChanged(nameof(ConnectButtonEnabled));
                 OnPropertyChanged(nameof(SimulatorButtonEnabled));
                 OnPropertyChanged(nameof(WifiConnectButtonEnabled));
             }
         }
     }
-    public bool IsSerialConfigEnabled => !_isConnected && !_isBusy;
-    public bool ConnectButtonEnabled => !_isBusy;
-    public bool SimulatorButtonEnabled => !_isConnected && !_isBusy;
-    public bool WifiConnectButtonEnabled => !_isConnected && !_isBusy;
+    public bool IsSerialConfigEnabled => !_isConnected && !_isBusy && _wifiSession is null;
+    public bool ConnectButtonEnabled => !_isBusy && _wifiSession is null;
+    public bool SimulatorButtonEnabled => !_isConnected && !_isBusy && _wifiSession is null;
     public string ConnectButtonText => _isConnected ? "断开连接" : "连接设备";
-    public string ConnectionBadgeText => _isConnected ? (_isSimulated ? "模拟设备在线" : _isWifi ? "WiFi 设备在线" : "设备在线") : "未连接";
-    public string ModeBadgeText => _isSimulated ? "SIM · RD6012P" : _isWifi ? "WiFi · RD6012P" : (_device?.Product.Name ?? "RD 系列");
+    public string HeaderDisconnectButtonText => _isConnected ? "断开连接" : "取消等待";
+    public string ConnectionBadgeText => _isConnected
+        ? (_isSimulated ? "模拟设备在线" : _isWifi ? "WiFi 设备在线" : "设备在线")
+        : _wifiSession is { } wifi
+            ? (wifi.Reconnecting ? "WiFi 重连中" : "等待 WiFi 模块")
+            : "未连接";
+    public string ModeBadgeText => _isSimulated
+        ? "SIM · RD6012P"
+        : _isWifi
+            ? "WiFi · RD6012P"
+            : _wifiSession is not null ? "WiFi · 等待设备" : (_device?.Product.Name ?? "RD 系列");
     public bool CanControl => _isConnected && !_isProgramRunning && !_isBusy;
 
     public string StatusMessage
@@ -415,7 +424,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         await ConnectCoreAsync(new SimulatedTransport(simulator), "SIM-RD6012P", 115200, 1, true, simulator);
     }
 
-    private async Task ConnectCoreAsync(
+    private async Task<DeviceInfo> ConnectCoreAsync(
         ISerialTransport transport, string portName, int baud, byte address, bool simulated,
         RidenSimulator? simulator = null, bool wifi = false)
     {
@@ -423,9 +432,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         StatusMessage = simulated
             ? "正在启动内置 RD6012P 模拟器…"
             : wifi
-                ? $"正在监听 TCP 8080，等待 WiFi 模块连接（最多 30 秒）· 地址 {address:000}…"
+                ? _wifiSession?.Reconnecting == true
+                    ? "WiFi 连接中断，正在自动重新监听 TCP 8080，等待模块重新连入（无需再次点击）…"
+                    : $"正在监听 TCP 8080，等待 WiFi 模块连接（持续等待，可用“取消等待”停止）· 地址 {address:000}…"
                 : $"正在连接 {portName} · {baud} bps · 地址 {address:000}…";
-        var client = new RidenClient(transport);
+        var client = new RidenClient(transport, ownsTransport: !wifi);
         client.WireLogged += OnWireLogged;
         try
         {
@@ -475,6 +486,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 : wifi
                     ? $"WiFi 设备在线 · {info.Product.Name} · 模块 {wifiRemote} · 地址 {address:000} · 每秒采样"
                     : $"设备在线 · {portName} · {baud} bps · 地址 {address:000}";
+            return info;
         }
         catch
         {
@@ -498,7 +510,21 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public async Task DisconnectAsync()
     {
-        if (!IsConnected && _client is null) return;
+        if ((!IsConnected && _client is null) || (!IsConnected && IsWifiWaiting))
+        {
+            if (IsWifiWaiting) await CancelWifiWaitAsync();
+            return;
+        }
+        // Detach first: a polling failure racing with this user-initiated disconnect must not be
+        // mistaken for a link loss and start an automatic reconnect. The transport is disposed only
+        // after the watchdog has had a chance to send "output off" over the still-open link.
+        var wifiSession = DetachWifiSessionForStop();
+        if (wifiSession?.WaitTask is { IsCompleted: false } reconnectTask)
+        {
+            // A reconnect may have just succeeded and still be applying post-reconnect watchdog
+            // output handling. Let it finish before tearing down the client it is using.
+            try { await reconnectTask; } catch { }
+        }
         if (IsProgramRunning) await StopProgramAsync();
         var watchdogOk = await TryWatchdogOffBeforeDisconnectAsync();
         FinalizeActiveSession("用户断开连接");
@@ -525,6 +551,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _isConnected = false;
         _isSimulated = false;
         _isWifi = false;
+        try { wifiSession?.Transport.Dispose(); } catch { }
         _lastStatus = null;
         ResetDeviceDisplay();
         AddInfoLog("已断开连接。");
@@ -580,6 +607,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private void HandlePollingFailure(RidenClient client, string message)
     {
         if (!ReferenceEquals(_client, client)) return;
+        var wasWifi = _isWifi;
+        var wifiSession = wasWifi ? _wifiSession : null;
+        var outputWasOnAtLoss = IsOutputOn;
         HandlePollingFailureFeatures(client);
         _client = null;
         try { _pollCts?.Cancel(); } catch { }
@@ -595,12 +625,26 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         StatusMessage = $"连接丢失：{message}";
         AddInfoLog($"连续 3 次轮询失败，已自动断开：{message}");
         NotifyConnectionState();
-        _ = Task.Run(() =>
+        if (wasWifi)
         {
+            // Close the dead socket before re-arming the shared WiFi listener. RidenClient.Close
+            // closes the transport's *current* socket, so letting this cleanup run concurrently
+            // with a successful reconnect could accidentally close the new module connection.
             client.WireLogged -= OnWireLogged;
             try { client.Disconnect(); } catch { }
             try { client.Dispose(); } catch { }
-        });
+        }
+        if (wifiSession is not null && ReferenceEquals(_wifiSession, wifiSession))
+            BeginWifiAutoReconnect(wifiSession, outputWasOnAtLoss);
+        if (!wasWifi)
+        {
+            _ = Task.Run(() =>
+            {
+                client.WireLogged -= OnWireLogged;
+                try { client.Disconnect(); } catch { }
+                try { client.Dispose(); } catch { }
+            });
+        }
     }
 
     private void ApplyStatus(DeviceStatus status)
@@ -1158,6 +1202,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(ConnectButtonEnabled));
         OnPropertyChanged(nameof(SimulatorButtonEnabled));
         OnPropertyChanged(nameof(WifiConnectButtonEnabled));
+        OnPropertyChanged(nameof(WifiCancelButtonVisible));
+        OnPropertyChanged(nameof(WifiConnectButtonText));
+        OnPropertyChanged(nameof(WifiHintText));
+        OnPropertyChanged(nameof(IsWifiWaiting));
+        OnPropertyChanged(nameof(HeaderDisconnectButtonText));
         OnPropertyChanged(nameof(ConnectButtonText));
         OnPropertyChanged(nameof(ConnectionBadgeText));
         OnPropertyChanged(nameof(ModeBadgeText));
@@ -1353,9 +1402,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        _isDisposed = true;
+        var wifiSession = _wifiSession;
+        _wifiSession = null;
         FinalizeActiveSession("程序退出");
         try { _pollCts?.Cancel(); } catch { }
         try { _programCts?.Cancel(); } catch { }
+        try { wifiSession?.Cts.Cancel(); } catch { }
+        try { wifiSession?.Transport.Dispose(); } catch { }
         try { _client?.Dispose(); } catch { }
         _pollCts?.Dispose();
         _programCts?.Dispose();

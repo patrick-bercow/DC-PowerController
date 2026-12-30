@@ -160,7 +160,7 @@ public partial class MainWindow : Window
     {
         if (_allowClose) return;
 
-        if (_vm.IsConnected || _vm.IsProgramRunning)
+        if (_vm.IsConnected || _vm.IsProgramRunning || _vm.IsWifiWaiting)
         {
             e.Cancel = true;
             if (_closingPrepared) return;
@@ -178,6 +178,22 @@ public partial class MainWindow : Window
                     _vm.ReportInfo("已取消退出。");
                     return;
                 }
+            }
+            if (!_vm.IsConnected && _vm.IsWifiWaiting && _vm.IsWifiReconnectOutputAtRisk)
+            {
+                var answer = MessageBox.Show(this,
+                    "WiFi 链路已断开，断线前设备输出处于开启状态，程序无法确认输出已关闭。\n\n退出后将不再自动重连；请立即手动检查电源输出。\n\n仍要退出吗？",
+                    "输出安全确认", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    _closingPrepared = false;
+                    _vm.ReportInfo("已取消退出，继续等待 WiFi 重连。");
+                    return;
+                }
+            }
+            if (_vm.IsWifiWaiting && !_vm.IsConnected)
+            {
+                try { await _vm.CancelWifiWaitAsync(); } catch { }
             }
             try { if (_vm.IsProgramRunning) await _vm.StopProgramAsync(); } catch { }
             try { await _vm.DisconnectAsync(); } catch (Exception ex) { _vm.ReportError("退出时断开连接失败", ex); }
@@ -213,13 +229,40 @@ public partial class MainWindow : Window
         await RunSafeAsync(() => _vm.ConnectWifiAsync(), "WiFi 连接失败");
     }
 
+    private async void WifiCancelButton_Click(object sender, RoutedEventArgs e)
+    {
+        await CancelWifiWaitWithSafetyAsync();
+    }
+
     private async void HeaderDisconnectButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_vm.IsWifiWaiting && !_vm.IsConnected)
+        {
+            await CancelWifiWaitWithSafetyAsync();
+            OutputChart.Clear();
+            return;
+        }
         await RunSafeAsync(async () =>
         {
             await _vm.DisconnectAsync();
             OutputChart.Clear();
         }, "断开连接失败");
+    }
+
+    private async Task CancelWifiWaitWithSafetyAsync()
+    {
+        if (_vm.IsWifiReconnectOutputAtRisk)
+        {
+            var answer = MessageBox.Show(this,
+                "WiFi 链路已断开，断线前设备输出处于开启状态，程序无法确认输出已关闭。\n\n取消等待后将不再自动重连；请立即手动检查电源输出。\n\n仍要取消吗？",
+                "输出安全确认", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes)
+            {
+                _vm.ReportInfo("已取消操作，继续等待 WiFi 重连。");
+                return;
+            }
+        }
+        await RunSafeAsync(() => _vm.CancelWifiWaitAsync(), "取消 WiFi 等待失败");
     }
 
     private void RefreshPortsButton_Click(object sender, RoutedEventArgs e)

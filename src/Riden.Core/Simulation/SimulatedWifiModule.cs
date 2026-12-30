@@ -14,6 +14,7 @@ public sealed class SimulatedWifiModule : IDisposable
     private readonly RidenSimulator _simulator;
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
+    private bool _disposed;
 
     public SimulatedWifiModule(RidenSimulator? simulator = null)
     {
@@ -76,6 +77,8 @@ public sealed class SimulatedWifiModule : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _cts.Cancel();
         try { _client.Close(); } catch { }
         try { _loop?.Wait(1000); } catch { }

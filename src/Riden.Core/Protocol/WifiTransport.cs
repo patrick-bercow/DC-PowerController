@@ -17,91 +17,159 @@ public sealed class WifiTransportException : Exception
 /// The stock RD60xx WiFi module is a TCP client. It connects to this computer on TCP 8080 and then
 /// transports the ordinary Modbus RTU byte stream. This transport accepts that connection and exposes
 /// the socket with the same read/write contract as the serial transport.
+///
+/// One instance represents one WiFi listening session. The listening socket stays bound across
+/// handshake retries and across module disconnects; only <see cref="Dispose"/> stops it.
+/// <see cref="Close"/> closes the current module connection while the listener keeps waiting for the
+/// next one. That is what lets the app reconnect automatically instead of asking the user to press
+/// the WiFi connect button again.
 /// </summary>
 public sealed class WifiServerTransport : ISerialTransport
 {
     private readonly int _listenPort;
     private readonly int _acceptTimeoutSeconds;
+    private readonly CancellationToken _sessionToken;
+    private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly object _gate = new();
     private Socket? _listener;
     private Socket? _client;
+    private bool _disposed;
 
-    public WifiServerTransport(int listenPort = 8080, int acceptTimeoutSeconds = 30)
+    /// <param name="listenPort">TCP port to listen on. The stock module always dials 8080.</param>
+    /// <param name="acceptTimeoutSeconds">
+    /// Wait limit for one <see cref="Open"/> call. Zero waits until a module connects or the session
+    /// is cancelled/disposed.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Session token. Cancelling it unblocks a pending <see cref="Open"/> without destroying the
+    /// listener, so the owning session can shut down deterministically.
+    /// </param>
+    public WifiServerTransport(int listenPort = 8080, int acceptTimeoutSeconds = 30, CancellationToken cancellationToken = default)
     {
         if (listenPort is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(listenPort));
+        if (acceptTimeoutSeconds < 0) throw new ArgumentOutOfRangeException(nameof(acceptTimeoutSeconds));
         _listenPort = listenPort;
-        _acceptTimeoutSeconds = Math.Max(1, acceptTimeoutSeconds);
+        _acceptTimeoutSeconds = acceptTimeoutSeconds;
+        _sessionToken = cancellationToken;
     }
 
     public int ListenPort => _listenPort;
     public int ActualListenPort { get; private set; }
     public string? RemoteAddress { get; private set; }
-    public bool IsOpen => _client?.Connected == true;
+    public bool IsOpen => !_disposed && _client?.Connected == true;
+
+    /// <summary>True while the listening socket is bound and ready for a module connection.</summary>
+    public bool IsListening
+    {
+        get
+        {
+            lock (_gate) return !_disposed && _listener is not null;
+        }
+    }
+
+    /// <summary>
+    /// Binds and starts listening if this transport is not listening yet. Calling it repeatedly is
+    /// safe. A port conflict is reported immediately as <see cref="WifiTransportException"/> so the
+    /// UI can ask the user to close the program that owns port 8080.
+    /// </summary>
+    public void EnsureListening()
+    {
+        lock (_gate)
+        {
+            if (_disposed) throw new OperationCanceledException("WiFi 等待已取消。");
+            if (_listener is not null) return;
+
+            Socket? candidate = null;
+            try
+            {
+                candidate = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                candidate.Bind(new IPEndPoint(IPAddress.Any, _listenPort));
+                candidate.Listen(8);
+            }
+            catch (SocketException ex)
+            {
+                try { candidate?.Close(); } catch { }
+                throw new WifiTransportException(
+                    $"无法监听 TCP {_listenPort}：{ex.Message}。请关闭原厂工具或其它占用 {_listenPort} 端口的程序，并确认 Windows 防火墙允许本程序接收入站连接。", ex);
+            }
+
+            _listener = candidate;
+            ActualListenPort = ((IPEndPoint)candidate.LocalEndPoint!).Port;
+        }
+    }
 
     public void Open(string portName, int baudRate)
     {
-        Close();
-        Socket? candidate = null;
-        try
-        {
-            candidate = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            candidate.Bind(new IPEndPoint(IPAddress.Any, _listenPort));
-            candidate.Listen(8);
-        }
-        catch (SocketException ex)
-        {
-            try { candidate?.Close(); } catch { }
-            throw new WifiTransportException(
-                $"无法监听 TCP {_listenPort}：{ex.Message}。请关闭原厂工具或其它占用 8080 端口的程序，并确认 Windows 防火墙允许本程序接收入站连接。", ex);
-        }
-        var listener = candidate;
+        if (_sessionToken.IsCancellationRequested)
+            throw new OperationCanceledException("WiFi 等待已取消。");
+        EnsureListening();
 
-        lock (_gate) _listener = listener;
-        ActualListenPort = ((IPEndPoint)listener.LocalEndPoint!).Port;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_acceptTimeoutSeconds));
+        Socket listener;
+        Socket? previous;
+        lock (_gate)
+        {
+            if (_disposed) throw new OperationCanceledException("WiFi 等待已取消。");
+            listener = _listener ?? throw new WifiTransportException("WiFi 监听尚未启动。");
+            previous = _client;
+            _client = null;
+            RemoteAddress = null;
+        }
+        CloseSocket(previous);
+
+        using var timeoutCts = _acceptTimeoutSeconds > 0
+            ? new CancellationTokenSource(TimeSpan.FromSeconds(_acceptTimeoutSeconds))
+            : null;
+        using var linkedCts = timeoutCts is null
+            ? CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, _sessionToken)
+            : CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, _sessionToken, timeoutCts.Token);
+
         Socket client;
         try
         {
-            client = listener.AcceptAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+            client = listener.AcceptAsync(linkedCts.Token).AsTask().GetAwaiter().GetResult();
         }
-        catch (OperationCanceledException ex)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
         {
-            Close();
-            var addresses = string.Join(" / ", GetLocalIPv4Addresses());
-            throw new WifiTransportException(
-                $"在 {_acceptTimeoutSeconds} 秒内没有收到 WiFi 模块连接。请确认：①设备为 W 版或已安装 WiFi 模块；②设备菜单 Communication Interface 设为 WiFi，退出保存并重启；③模块与电脑在同一 2.4GHz 局域网；④模块的 Server IP 指向本机（{addresses}）；⑤允许 Windows 防火墙放行本程序 TCP {_listenPort} 入站，且端口未被原厂工具占用。", ex);
-        }
-        catch (SocketException ex)
-        {
-            Close();
+            if (_sessionToken.IsCancellationRequested)
+                throw new OperationCanceledException("WiFi 等待已取消。", ex);
+            if (_lifetimeCts.IsCancellationRequested || _disposed)
+                throw new OperationCanceledException("WiFi 监听已停止。", ex);
+            if (ex is OperationCanceledException)
+                throw new WifiTransportException(TimeoutMessage(), ex);
             throw new WifiTransportException($"等待 WiFi 模块连接失败：{ex.Message}", ex);
         }
 
         client.NoDelay = true;
+        Socket? displaced;
         lock (_gate)
         {
+            if (_disposed || _lifetimeCts.IsCancellationRequested || _sessionToken.IsCancellationRequested)
+            {
+                LockedDispose(client);
+                throw new OperationCanceledException("WiFi 等待已取消。");
+            }
+            displaced = _client;
             _client = client;
             RemoteAddress = (client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
         }
+        CloseSocket(displaced);
     }
 
+    /// <summary>
+    /// Closes the current module connection but deliberately leaves the listening socket open.
+    /// <see cref="RidenClient"/> calls this before connecting and after a failed handshake; the next
+    /// <see cref="Open"/> then waits for the module to reconnect.
+    /// </summary>
     public void Close()
     {
         Socket? client;
-        Socket? listener;
         lock (_gate)
         {
             client = _client;
-            listener = _listener;
             _client = null;
-            _listener = null;
+            RemoteAddress = null;
         }
-        if (client is not null)
-        {
-            try { client.Shutdown(SocketShutdown.Both); } catch { }
-            try { client.Close(); } catch { }
-        }
-        try { listener?.Close(); } catch { }
+        CloseSocket(client);
     }
 
     public void DiscardBuffers()
@@ -138,6 +206,10 @@ public sealed class WifiServerTransport : ISerialTransport
         {
             throw new IOException($"向 WiFi 模块发送失败：{ex.Message}", ex);
         }
+        catch (ObjectDisposedException ex)
+        {
+            throw new IOException("WiFi 模块连接已关闭。", ex);
+        }
     }
 
     public int Read(byte[] buffer, int offset, int count, int timeoutMs)
@@ -159,13 +231,56 @@ public sealed class WifiServerTransport : ISerialTransport
         {
             throw new IOException($"读取 WiFi 模块失败：{ex.Message}", ex);
         }
+        catch (ObjectDisposedException ex)
+        {
+            throw new IOException("WiFi 模块连接已关闭。", ex);
+        }
         finally
         {
             try { client.ReceiveTimeout = Math.Max(1, previousTimeout); } catch { }
         }
     }
 
-    public void Dispose() => Close();
+    /// <summary>Stops listening and closes the current module connection. Safe to call repeatedly.</summary>
+    public void Dispose()
+    {
+        Socket? listener;
+        Socket? client;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            listener = _listener;
+            client = _client;
+            _listener = null;
+            _client = null;
+            RemoteAddress = null;
+        }
+
+        try { _lifetimeCts.Cancel(); } catch { }
+        CloseSocket(client);
+        try { listener?.Close(); } catch { }
+        // _lifetimeCts is intentionally not disposed here: a pending Open may still be unwinding
+        // its linked token registration on another thread. The object is small and short-lived.
+    }
+
+    private string TimeoutMessage()
+    {
+        var addresses = string.Join(" / ", GetLocalIPv4Addresses());
+        return $"在 {_acceptTimeoutSeconds} 秒内没有收到 WiFi 模块连接。请确认：①设备为 W 版或已安装 WiFi 模块；②设备菜单 Communication Interface 设为 WiFi，退出保存并重启；③模块与电脑在同一 2.4GHz 局域网；④模块的 Server IP 指向本机（{addresses}）；⑤允许 Windows 防火墙放行本程序 TCP {_listenPort} 入站，且端口未被原厂工具占用。";
+    }
+
+    private static void CloseSocket(Socket? socket)
+    {
+        if (socket is null) return;
+        try { socket.Shutdown(SocketShutdown.Both); } catch { }
+        try { socket.Close(); } catch { }
+    }
+
+    private static void LockedDispose(Socket socket)
+    {
+        try { socket.Close(); } catch { }
+    }
 
     public static IReadOnlyList<string> GetLocalIPv4Addresses()
     {

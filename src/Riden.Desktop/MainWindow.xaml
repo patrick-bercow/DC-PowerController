@@ -177,6 +177,9 @@
                                             <DataTrigger Binding="{Binding IsConnected}" Value="True">
                                                 <Setter Property="Background" Value="#34D399" />
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsWifiWaiting}" Value="True">
+                                                <Setter Property="Background" Value="#F59E0B" />
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
@@ -225,6 +228,9 @@
                                             <DataTrigger Binding="{Binding IsConnected}" Value="True">
                                                 <Setter Property="Background" Value="{StaticResource GreenBrush}" />
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsWifiWaiting}" Value="True">
+                                                <Setter Property="Background" Value="#F59E0B" />
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
@@ -232,13 +238,16 @@
                             <TextBlock Text="{Binding ConnectionBadgeText}" FontSize="12" Foreground="{StaticResource BodyBrush}" />
                         </StackPanel>
                     </Border>
-                    <Button x:Name="HeaderDisconnectButton" Content="断开连接" Click="HeaderDisconnectButton_Click"
+                    <Button x:Name="HeaderDisconnectButton" Content="{Binding HeaderDisconnectButtonText}" Click="HeaderDisconnectButton_Click"
                             Margin="0,0,4,0" Height="34" MinHeight="34" Padding="12,0">
                         <Button.Style>
                             <Style TargetType="{x:Type Button}" BasedOn="{StaticResource SecondaryButton}">
                                 <Setter Property="Visibility" Value="Collapsed" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsWifiWaiting}" Value="True">
                                         <Setter Property="Visibility" Value="Visible" />
                                     </DataTrigger>
                                 </Style.Triggers>
@@ -362,6 +371,22 @@
                                                                 Margin="10,0,0,0" Click="WifiConnectButton_Click"
                                                                 IsEnabled="{Binding WifiConnectButtonEnabled}"
                                                                 AutomationProperties.AutomationId="WifiConnectButton" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
+                                                        <StackPanel.Style>
+                                                            <Style TargetType="StackPanel">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding WifiCancelButtonVisible}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </StackPanel.Style>
+                                                        <Button x:Name="WifiCancelButton" Style="{StaticResource SecondaryButton}"
+                                                                Content="取消等待 WiFi" Height="32" MinHeight="32" Padding="14,0"
+                                                                Click="WifiCancelButton_Click"
+                                                                AutomationProperties.AutomationId="WifiCancelButton" />
                                                     </StackPanel>
                                                     <Border Background="{StaticResource SubtleFillBrush}" CornerRadius="8"
                                                             Padding="11,9" Margin="0,16,0,0">
@@ -2215,11 +2240,11 @@
                                         <StackPanel>
                                             <TextBlock Text="逆向与验证" Style="{StaticResource SectionTitle}" FontSize="16" />
                                             <TextBlock Margin="0,8,0,0" FontSize="12" LineHeight="20" TextWrapping="Wrap"
-                                                       Text="分析基线：RidenPowerSupply v1.0.0.19。通过反编译 WPF 事件处理器、产品表与串口收发路径恢复握手、遥测、设定、快捷预设、时钟和背光语义。Core 使用同一套协议实现内置 RD6012P 模拟器，核心自动化测试全部通过；1.5 还验证了 WiFi 模块 TCP 8080 链路（本机回环模拟）。已在实体 RD6012P（V1.55）验证 USB 连接、身份与只读状态；WiFi 真机与全功能硬件验证尚未完成。" />
+                                                       Text="分析基线：RidenPowerSupply v1.0.0.19。通过反编译 WPF 事件处理器、产品表与串口收发路径恢复握手、遥测、设定、快捷预设、时钟和背光语义。Core 使用同一套协议实现内置 RD6012P 模拟器，核心自动化测试全部通过；1.5 还以本机回环模拟和真实 ViewModel/WPF 离屏 harness 验证了 WiFi TCP 8080 的一次点击持续等待、握手自动重试与断线自动重连。已在实体 RD6012P（V1.55）验证 USB 连接、身份与只读状态；WiFi 真机与全功能硬件验证尚未完成。" />
                                             <Border Style="{StaticResource DividerLine}" />
                                             <TextBlock Text="已实现" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource InkBrush}" />
                                             <TextBlock Margin="0,4,0,0" FontSize="12" LineHeight="19" TextWrapping="Wrap"
-                                                       Text="握手、1 Hz 状态、输出/设定、量程、设备快捷槽位、背光/时间、实时曲线、本地配置库、安全护栏与看门狗、自动会话/SQLite、HTML/CSV 报告、分析工作台（稳态统计、基线对比、可解释异常、测试判定与 Cpk）、电池充电观察、电池体检（电池档案、行为基线、快升压/充电无进展/充入偏少/静置掉电快筛查）、WiFi 模块 TCP 8080 控制链路、步进输出、原始报文日志。" />
+                                                       Text="握手、1 Hz 状态、输出/设定、量程、设备快捷槽位、背光/时间、实时曲线、本地配置库、安全护栏与看门狗、自动会话/SQLite、HTML/CSV 报告、分析工作台（稳态统计、基线对比、可解释异常、测试判定与 Cpk）、电池充电观察、电池体检（电池档案、行为基线、快升压/充电无进展/充入偏少/静置掉电快筛查）、WiFi 模块 TCP 8080 控制链路（一次点击持续等待、握手自动重试、断线自动重连）、步进输出、原始报文日志。" />
                                             <TextBlock Margin="0,9,0,0" Text="未实现" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource InkBrush}" />
                                             <TextBlock Margin="0,4,0,0" FontSize="12" LineHeight="19" TextWrapping="Wrap"
                                                        Text="固件/Logo 刷写、WiFi 配网、RS485 多机、厂家校准与在线升级。" />
@@ -2256,7 +2281,7 @@
                                             <TextBlock Text="RD6012P Control Suite · 独立重写版本 1.5.0" Foreground="{StaticResource AccentBrush}"
                                                        FontSize="13" FontWeight="SemiBold" Margin="0,4,0,0" />
                                             <TextBlock Margin="0,10,0,0" FontSize="12.5" LineHeight="21" TextWrapping="Wrap"
-                                                       Text="这是根据 RidenPowerSupply v1.0.0.19 的串口协议与行为重新编写的客户端，不是官方软件。1.5 新增 WiFi 无线控制：监听 TCP 8080，接收原厂 WiFi 模块主动连接后复用同一套 Modbus 控制。项目不包含、不调用也不分发原程序的二进制、图片、字体或代码。" />
+                                                       Text="这是根据 RidenPowerSupply v1.0.0.19 的串口协议与行为重新编写的客户端，不是官方软件。1.5 新增 WiFi 无线控制：点击一次后持续监听 TCP 8080，握手失败自动重试、断线自动重连，并复用同一套 Modbus 控制。项目不包含、不调用也不分发原程序的二进制、图片、字体或代码。" />
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -2336,7 +2361,7 @@
                                         <StackPanel>
                                             <TextBlock Text="范围与已知限制" Style="{StaticResource SectionTitle}" FontSize="16" />
                                             <TextBlock Margin="0,11,0,0" FontSize="12.5" LineHeight="22" TextWrapping="Wrap"
-                                                       Text="— 已在实体 RD6012P 上验证 USB 连接、身份与只读状态；WiFi 模块真机连接、保护触发、充电截止、长时间带载等未做完整硬件验证。&#x0a;— 软件护栏不能替代硬件保护；若 USB 或 WiFi 连接断开，看门狗可能无法送达关闭命令，请立即手动处理。&#x0a;— 电池体检是基于同档案自身基线的行为筛查，不是内阻仪或容量测试；快升压和掉电快需至少 2 次历史基线，SoH 仍需要受控容量测试与外部电子负载。&#x0a;— 不提供固件或开机 Logo 刷写；WiFi 配网（ESP-Touch）仍使用原厂工具/设备流程，RS485 多机扫描、厂家校准和在线升级仍未实现。&#x0a;— 1.5 使用单一浅色主题；带载前请核对读数、保护极性与设定值。" />
+                                                       Text="— 已在实体 RD6012P 上验证 USB 连接、身份与只读状态；WiFi 模块真机连接、保护触发、充电截止、长时间带载等未做完整硬件验证。&#x0a;— 软件护栏不能替代硬件保护；若 USB 或 WiFi 连接断开，看门狗可能无法送达关闭命令，请立即手动处理；WiFi 会自动重连，若断线前输出开启且看门狗启用，重连后先关闭输出。&#x0a;— 电池体检是基于同档案自身基线的行为筛查，不是内阻仪或容量测试；快升压和掉电快需至少 2 次历史基线，SoH 仍需要受控容量测试与外部电子负载。&#x0a;— 不提供固件或开机 Logo 刷写；WiFi 配网（ESP-Touch）仍使用原厂工具/设备流程，RS485 多机扫描、厂家校准和在线升级仍未实现。&#x0a;— 1.5 使用单一浅色主题；带载前请核对读数、保护极性与设定值。" />
                                         </StackPanel>
                                     </Border>
                                 </Grid>
