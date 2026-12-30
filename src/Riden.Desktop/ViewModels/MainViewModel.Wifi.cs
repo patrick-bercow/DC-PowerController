@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using Riden.Core.Protocol;
 
 namespace Riden.Desktop.ViewModels;
@@ -26,6 +27,9 @@ public sealed partial class MainViewModel
         public Task? WaitTask { get; set; }
         public bool Reconnecting { get; set; }
         public bool OutputWasOnAtLoss { get; set; }
+        public int AcceptedConnections { get; set; }
+        public string? LastRemoteAddress { get; set; }
+        public string? LastHandshakeError { get; set; }
     }
 
     public bool IsWifi => _isWifi;
@@ -48,6 +52,30 @@ public sealed partial class MainViewModel
     /// </summary>
     public bool IsWifiReconnectOutputAtRisk => _wifiSession is { Reconnecting: true, OutputWasOnAtLoss: true };
 
+    public bool HasWifiDiagnostic => _wifiSession is not null && !IsConnected;
+
+    /// <summary>
+    /// Human-readable answer to the question "is the module even reaching this PC?". It distinguishes
+    /// "no TCP connection yet" from "a connection arrived but the Modbus handshake failed".
+    /// </summary>
+    public string WifiDiagnosticText
+    {
+        get
+        {
+            if (_wifiSession is not { } session || IsConnected) return "";
+            if (session.AcceptedConnections == 0)
+            {
+                var addresses = string.Join(" / ", WifiServerTransport.GetLocalIPv4Addresses());
+                return $"尚未收到 WiFi 模块连接。请确认：设备为 W 版或已装原厂模块且已完成配网；Communication Interface=WiFi；Server IP 指向本机（{addresses}）；与电脑在同一 2.4GHz 局域网；Windows 防火墙允许入站。\n若设备已经开机，请重启一次设备即可（监听会一直保持，无需再点连接）。";
+            }
+
+            var remote = string.IsNullOrWhiteSpace(session.LastRemoteAddress) ? "" : $"（来源 {session.LastRemoteAddress}）";
+            if (string.IsNullOrWhiteSpace(session.LastHandshakeError))
+                return $"已检测到模块连接{remote}（累计 {session.AcceptedConnections} 次），正在识别设备并握手…";
+            return $"已检测到模块连接{remote}（累计 {session.AcceptedConnections} 次），但握手尚未完成：{session.LastHandshakeError.TrimEnd('。')}。\n程序会自动重试，无需再次点击。";
+        }
+    }
+
     public string WifiHintText
     {
         get
@@ -55,8 +83,8 @@ public sealed partial class MainViewModel
             if (_wifiSession is { } session)
             {
                 return session.Reconnecting
-                    ? $"WiFi 连接中断，正在自动重连并继续监听 TCP {WifiListenPort}。设备恢复后会自行连入，无需再次点击；点“取消等待”可停止。"
-                    : $"正在监听 TCP {WifiListenPort}。现在给设备上电或重启即可，模块连入后会自动完成连接，不需要再次点击；点“取消等待”可停止。";
+                    ? $"WiFi 连接中断，正在自动重连并继续监听 TCP {WifiListenPort}。设备恢复后会自行连入，无需再次点击。"
+                    : $"正在持续监听 TCP {WifiListenPort}。请给设备上电或重启，模块连入后会自动完成连接，不需要再次点击。";
             }
 
             var addresses = string.Join(" / ", WifiServerTransport.GetLocalIPv4Addresses());
@@ -75,6 +103,7 @@ public sealed partial class MainViewModel
         if (_isBusy || IsConnected || _wifiSession is not null || _isDisposed) return;
 
         var session = new WifiSession(WifiListenPort);
+        session.Transport.ClientAccepted += remote => OnWifiModuleAccepted(session, remote);
         _wifiSession = session;
         NotifyWifiState();
         try
@@ -177,7 +206,10 @@ public sealed partial class MainViewModel
                 if (!session.Transport.IsListening)
                     throw new WifiTransportException($"WiFi 监听已中断：{ex.GetBaseException().Message}", ex);
 
-                AddInfoLog($"WiFi：模块已连入但尚未就绪，自动继续等待（无需再次点击）：{ex.GetBaseException().Message}");
+                var error = ex.GetBaseException().Message;
+                session.LastHandshakeError = DescribeWifiHandshakeFailure(error);
+                NotifyWifiState();
+                AddInfoLog($"WiFi：模块已连入但尚未就绪，自动继续等待（无需再次点击）：{error}");
                 StatusMessage = session.Reconnecting
                     ? "WiFi 重连中：设备尚未就绪，会继续自动重连，无需再次点击。"
                     : "等待 WiFi 模块：设备尚未就绪，会继续自动监听，无需再次点击。";
@@ -193,12 +225,45 @@ public sealed partial class MainViewModel
         }
     }
 
+    private void OnWifiModuleAccepted(WifiSession session, string remote)
+    {
+        if (!ReferenceEquals(_wifiSession, session)) return;
+        session.AcceptedConnections++;
+        session.LastRemoteAddress = remote;
+        session.LastHandshakeError = null;
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (_isDisposed || !ReferenceEquals(_wifiSession, session) || IsConnected) return;
+            NotifyWifiState();
+        });
+    }
+
+    private static string DescribeWifiHandshakeFailure(string message)
+    {
+        if (message.Contains("Bootloader", StringComparison.OrdinalIgnoreCase))
+            return "设备处于 Bootloader 模式，尚未进入正常固件";
+        if (message.Contains("不在兼容列表", StringComparison.Ordinal))
+            return message;
+        if (message.Contains("设备未在地址", StringComparison.Ordinal) ||
+            message.Contains("等待设备响应超时", StringComparison.Ordinal) ||
+            message.Contains("没有应答", StringComparison.Ordinal))
+            return "设备没有响应握手（可能仍在启动、通信接口未切到 WiFi，或设备地址/固件不匹配）";
+        if (message.Contains("已关闭 TCP", StringComparison.Ordinal) ||
+            message.Contains("读取 WiFi 模块失败", StringComparison.Ordinal) ||
+            message.Contains("向 WiFi 模块发送失败", StringComparison.Ordinal))
+            return "模块连接建立后很快被关闭（设备可能正在重启，或 WiFi 链路不稳定）";
+        return message.Length > 220 ? message[..220] + "…" : message;
+    }
+
     /// <summary>Called from the polling-loss path when the module's TCP link disappears.</summary>
     private void BeginWifiAutoReconnect(WifiSession session, bool outputWasOnAtLoss)
     {
         if (_isDisposed || !ReferenceEquals(_wifiSession, session) || session.Cts.IsCancellationRequested) return;
         session.Reconnecting = true;
         session.OutputWasOnAtLoss = outputWasOnAtLoss;
+        session.AcceptedConnections = 0;
+        session.LastRemoteAddress = null;
+        session.LastHandshakeError = null;
         NotifyWifiState();
         AddInfoLog("WiFi：链路中断，自动重新监听并以原地址重新握手（无需再次点击）。");
         StatusMessage = "WiFi 连接中断，正在自动重连并持续监听… 无需再次点击，可在连接卡片中取消。";
@@ -291,6 +356,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(WifiConnectButtonEnabled));
         OnPropertyChanged(nameof(WifiCancelButtonVisible));
         OnPropertyChanged(nameof(IsWifiReconnectOutputAtRisk));
+        OnPropertyChanged(nameof(HasWifiDiagnostic));
+        OnPropertyChanged(nameof(WifiDiagnosticText));
         OnPropertyChanged(nameof(WifiHintText));
         OnPropertyChanged(nameof(ConnectButtonEnabled));
         OnPropertyChanged(nameof(SimulatorButtonEnabled));

@@ -95,6 +95,11 @@ public class WifiTransportTests
         var port = GetFreeTcpPort();
         using var transport = new WifiServerTransport(port, acceptTimeoutSeconds: 10);
         transport.EnsureListening();
+        var acceptedAddresses = new List<string>();
+        transport.ClientAccepted += remote =>
+        {
+            lock (acceptedAddresses) acceptedAddresses.Add(remote);
+        };
         using var module1 = new SimulatedWifiModule();
         using var client1 = new RidenClient(transport, ownsTransport: false);
         var firstConnect = Task.Run(() => client1.Connect("WIFI", 115200, 1, false));
@@ -118,6 +123,11 @@ public class WifiTransportTests
         var status = client2.ReadStatus();
         Assert.Equal(5.0, status.SetVoltage, 3);
         Assert.Equal(0.2, status.SetCurrent, 4);
+        lock (acceptedAddresses)
+        {
+            Assert.Equal(2, acceptedAddresses.Count);
+            Assert.All(acceptedAddresses, address => Assert.Equal("127.0.0.1", address));
+        }
     }
 
     [Fact]

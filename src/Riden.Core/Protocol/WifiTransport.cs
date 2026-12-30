@@ -35,6 +35,13 @@ public sealed class WifiServerTransport : ISerialTransport
     private Socket? _client;
     private bool _disposed;
 
+    /// <summary>
+    /// Raised on the accepting thread whenever a module connection is accepted, with the remote
+    /// IPv4 address. The app uses it for diagnostics: did the module reach this PC at all, and did
+    /// the subsequent Modbus handshake fail?
+    /// </summary>
+    public event Action<string>? ClientAccepted;
+
     /// <param name="listenPort">TCP port to listen on. The stock module always dials 8080.</param>
     /// <param name="acceptTimeoutSeconds">
     /// Wait limit for one <see cref="Open"/> call. Zero waits until a module connects or the session
@@ -153,6 +160,13 @@ public sealed class WifiServerTransport : ISerialTransport
             RemoteAddress = (client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
         }
         CloseSocket(displaced);
+
+        var accepted = ClientAccepted;
+        if (accepted is not null)
+        {
+            try { accepted(RemoteAddress ?? ""); }
+            catch { /* Diagnostics must never break an accepted connection. */ }
+        }
     }
 
     /// <summary>

@@ -37,6 +37,22 @@
 
 ![WiFi 中断后的自动重连状态](screenshots/wifi-reconnecting.png)
 
+### 一直显示“等待 WiFi 模块”时，先看诊断条
+
+等待/重连时，连接卡片下方会出现琥珀色诊断条。它回答的是一个关键问题：**模块到底有没有连到这台电脑？**
+
+- **“尚未收到 WiFi 模块连接”** —— 程序已经在监听 TCP 8080，但还没有任何模块 TCP 连接到达。这时重点检查设备侧：
+  - 设备是否真的带 WiFi（W 版或加装原厂模块）并已完成一次配网；
+  - 设备的 `Communication Interface` 是否选了 **WiFi**；
+  - 设备屏幕的 **Server IP** 是否指向诊断条列出的本机 IPv4；
+  - 模块连的 2.4GHz WiFi 与电脑是否属于同一局域网（不是访客网络/手机热点/AP 隔离）；
+  - Windows 防火墙是否允许本程序入站；
+  - 如果设备已经开机，诊断条会提示**重启一次设备**：监听会一直保持，不需要再点连接。部分模块只在启动时尝试连接 Server IP。
+- **“已检测到模块连接（来源某个 IP）（累计 N 次），但握手尚未完成：……”** —— 这说明 **Server IP、局域网路线和防火墙已经通了**，模块确实到达了本程序；问题在 Modbus 握手层。程序会自动关闭这次连接并继续重试，不需要用户再次点击。常见原因包括设备仍在启动、Bootloader 模式、设备地址/固件不匹配、模块连接刚建立又断开等。诊断条显示简化后的原因；完整错误在“通信诊断”的 INFO 日志中。
+- **“已检测到模块连接……正在识别设备并握手……”** —— 握手正在进行，通常几秒内会变成“WiFi 设备在线”或上面的握手失败原因；保持等待即可。
+
+也可以用命令独立确认监听状态：`Get-NetTCPConnection -LocalPort 8080` 显示 `Listen` 表示程序已在等待；收到模块连接时会出现 `Established`（或短暂出现）的连接。监听期间 USB 和模拟器按钮被禁用是预期行为。
+
 ### 断线重连时的输出安全
 
 WiFi 是软件无法控制的无线链路，断线瞬间看门狗可能无法把“关闭输出”送达。程序不会把自动重连当作什么都没发生：
@@ -86,6 +102,7 @@ WiFi 是软件无法控制的无线链路，断线瞬间看门狗可能无法把
 - 一个 `WifiServerTransport` 实例代表一次 WiFi 会话。`EnsureListening()` 在 `0.0.0.0:8080` 绑定并监听；`Open()` 等待下一个模块连接（`acceptTimeoutSeconds = 0` 表示持续等待，直到连接、会话取消或 Dispose）。
 - 监听 socket 在握手重试和模块断线后都**保持打开**。`Close()` 只关闭当前模块连接，listener 仍等待下一个连入；只有 `Dispose()` 才释放 8080。这避免了 Windows 重绑端口时可能遇到的占用/时序问题。
 - 会话取消使用传入 `WifiServerTransport` 的 `CancellationToken`：点击取消会立即打断 `AcceptAsync`，不需要销毁 listener 来“解锁”阻塞；取消只结束本次 WiFi 会话。
+- 每次 `Open()` 接受模块 TCP 连接后都会触发 `ClientAccepted(remoteAddress)`；`MainViewModel.Wifi` 用它累计连接次数和来源 IP，并区分“尚未收到连接”与“已收到连接但握手失败”。这个事件只用于诊断，任何订阅者异常都不会影响已接受的连接。
 - `Read()` 把无数据（Socket ReceiveTimeout）转换成返回 0，供 `RidenClient.ReadFrame` 按原有超时/重试逻辑处理；TCP 断开转换成 `IOException`，进入 3 次轮询失败流程并尝试看门狗关闭输出（若无法送达会明确提示）。
 - `Write()` 保证整帧发送；`DiscardBuffers()` 清空已到达的残留字节。
 - 传输层不解析字节，不做二次封装。`RidenClient.Connect` 原有的文本探测 `queryd\r\n` 在该字节流上保留，正常固件会忽略；随后沿用原握手、亮度读取和 1Hz 轮询。
@@ -98,7 +115,7 @@ WiFi 是软件无法控制的无线链路，断线瞬间看门狗可能无法把
 - 原厂 `RidenPowerSupply v1.0.0.19`：`MainWindow` 的 `JoO6JXP4Zy` 在本地监听 TCP 8080、`ClientAccepted` 接收设备连接并把连接加入 `DDR26NPpc9`；`SendPortData` 在 WiFi 模式把同一 Modbus 帧发送到连接 socket（没有额外封装）。原程序 `WifiNetWorkWindow` 负责 ESP-Touch 配网。
 - 社区文档：[wildekek/rdtech-firmware-unisoft wiki — How to Connect with WiFi](https://github.com/wildekek/rdtech-firmware-unisoft/wiki/19-how-to-connect-with-wifi)；[acc15/riden — WiFi](https://pypi.org/project/riden/)（说明原厂 WiFi 模块是 TCP client、连接 server 8080、使用原始 Modbus RTU）。
 - 核心自动验证：`WifiTransportTests` 6 项——回环模块连入真实 TCP 监听并完成握手/身份/批量写入/状态读取；8080 被占用时给出明确错误；没有模块时按低层超时给出排查提示；断线后复用同一 listener 完成第二次连接和 Modbus 读写；取消会话令牌与 Dispose 都能立即解除阻塞的等待。核心测试总数 **43**。
-- 离屏 WPF harness（`--wifi-ux`）用真实 `MainViewModel` 走完整链路：一次点击后无模块仍保持等待（显示等待徽章和取消入口）→ 一个只建立 TCP 但不回答握手的模拟模块导致自动重试、点击任务不结束 → 真正的回环模块连入并完成输出控制 → 强制断开 TCP → 自动进入“WiFi 重连中” → 新模块连入后自动恢复、看门狗关闭断线前开启的输出 → 断开后 TCP 8080 释放 → 再次点击后模拟模块只建立 TCP 而不应答握手，点击取消可立即打断握手并恢复空闲状态。
+- 离屏 WPF harness（`--wifi-ux`）用真实 `MainViewModel` 走完整链路：一次点击后无模块仍保持等待（显示等待徽章、取消入口和“尚未收到 WiFi 模块连接”诊断）→ 一个只建立 TCP 但不回答握手的模拟模块触发自动重试、点击任务不结束，诊断条显示来源 127.0.0.1 和握手失败原因 → 真正的回环模块连入并完成输出控制、诊断条隐藏 → 强制断开 TCP → 自动进入“WiFi 重连中”并重置诊断 → 新模块连入后自动恢复、看门狗关闭断线前开启的输出 → 断开后 TCP 8080 释放 → 再次点击后模拟模块只建立 TCP 而不应答握手，点击取消可立即打断握手并恢复空闲状态。
 - 相关截图：`docs/screenshots/wifi-waiting.png`、`wifi-connected.png`、`wifi-reconnecting.png`、`wifi-reconnected.png`。
 - **未完成**：真实 WiFi 模块/电源的 WiFi 真机连接。需要用户将设备 `Communication Interface` 切换为 WiFi、重启、让模块的 Server IP 指向本机并允许 Windows 防火墙入站。首次实机验证前，请不要把本模块宣传为“已在 WiFi 上验证”。
 

@@ -1205,6 +1205,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(WifiCancelButtonVisible));
         OnPropertyChanged(nameof(WifiConnectButtonText));
         OnPropertyChanged(nameof(WifiHintText));
+        OnPropertyChanged(nameof(HasWifiDiagnostic));
+        OnPropertyChanged(nameof(WifiDiagnosticText));
         OnPropertyChanged(nameof(IsWifiWaiting));
         OnPropertyChanged(nameof(HeaderDisconnectButtonText));
         OnPropertyChanged(nameof(ConnectButtonText));
