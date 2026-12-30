@@ -187,7 +187,7 @@
                                    FontFamily="{StaticResource MonoFont}" FontSize="10.5" Margin="0,5,0,0" />
                     </StackPanel>
                 </Border>
-                <TextBlock Grid.Row="4" Text="v1.4.0  ·  独立重写客户端" Foreground="#64748B"
+                <TextBlock Grid.Row="4" Text="v1.5.0  ·  独立重写客户端" Foreground="#64748B"
                            FontSize="10.5" Margin="24,12,0,16" />
             </Grid>
         </Border>
@@ -357,11 +357,20 @@
                                                                 Margin="10,0,0,0" Click="SimulatorButton_Click"
                                                                 IsEnabled="{Binding SimulatorButtonEnabled}"
                                                                 AutomationProperties.AutomationId="SimulatorButton" />
+                                                        <Button x:Name="WifiConnectButton" Style="{StaticResource SoftButton}"
+                                                                Content="{Binding WifiConnectButtonText}" Height="44" MinHeight="44" Padding="16,0"
+                                                                Margin="10,0,0,0" Click="WifiConnectButton_Click"
+                                                                IsEnabled="{Binding WifiConnectButtonEnabled}"
+                                                                AutomationProperties.AutomationId="WifiConnectButton" />
                                                     </StackPanel>
                                                     <Border Background="{StaticResource SubtleFillBrush}" CornerRadius="8"
                                                             Padding="11,9" Margin="0,16,0,0">
-                                                        <TextBlock FontSize="11.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                                                   Text="默认参数：115200 bps · 8N1 · 从站地址 001。USB 转串口通常需要 CH340/CH341 驱动。" />
+                                                        <StackPanel>
+                                                            <TextBlock FontSize="11.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                                                       Text="USB：115200 bps · 8N1 · 从站地址 001。USB 转串口通常需要 CH340/CH341 驱动。" />
+                                                            <TextBlock FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" LineHeight="17"
+                                                                       Margin="0,4,0,0" Text="{Binding WifiHintText}" />
+                                                        </StackPanel>
                                                     </Border>
                                                 </StackPanel>
                                             </Border>
@@ -2206,11 +2215,11 @@
                                         <StackPanel>
                                             <TextBlock Text="逆向与验证" Style="{StaticResource SectionTitle}" FontSize="16" />
                                             <TextBlock Margin="0,8,0,0" FontSize="12" LineHeight="20" TextWrapping="Wrap"
-                                                       Text="分析基线：RidenPowerSupply v1.0.0.19。通过反编译 WPF 事件处理器、产品表与串口收发路径恢复握手、遥测、设定、快捷预设、时钟和背光语义。Core 使用同一套协议实现内置 RD6012P 模拟器，核心自动化测试全部通过；1.4 离屏 WPF 快照验证分析工作台与电池体检（快升压、充入偏少、静置掉电快）。已在实体 RD6012P（V1.55）验证连接、身份与只读状态，尚未做完整硬件验证。" />
+                                                       Text="分析基线：RidenPowerSupply v1.0.0.19。通过反编译 WPF 事件处理器、产品表与串口收发路径恢复握手、遥测、设定、快捷预设、时钟和背光语义。Core 使用同一套协议实现内置 RD6012P 模拟器，核心自动化测试全部通过；1.5 还验证了 WiFi 模块 TCP 8080 链路（本机回环模拟）。已在实体 RD6012P（V1.55）验证 USB 连接、身份与只读状态；WiFi 真机与全功能硬件验证尚未完成。" />
                                             <Border Style="{StaticResource DividerLine}" />
                                             <TextBlock Text="已实现" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource InkBrush}" />
                                             <TextBlock Margin="0,4,0,0" FontSize="12" LineHeight="19" TextWrapping="Wrap"
-                                                       Text="握手、1 Hz 状态、输出/设定、量程、设备快捷槽位、背光/时间、实时曲线、本地配置库、安全护栏与看门狗、自动会话/SQLite、HTML/CSV 报告、分析工作台（稳态统计、基线对比、可解释异常、测试判定与 Cpk）、电池充电观察、电池体检（电池档案、行为基线、快升压/充电无进展/充入偏少/静置掉电快筛查）、步进输出、原始报文日志。" />
+                                                       Text="握手、1 Hz 状态、输出/设定、量程、设备快捷槽位、背光/时间、实时曲线、本地配置库、安全护栏与看门狗、自动会话/SQLite、HTML/CSV 报告、分析工作台（稳态统计、基线对比、可解释异常、测试判定与 Cpk）、电池充电观察、电池体检（电池档案、行为基线、快升压/充电无进展/充入偏少/静置掉电快筛查）、WiFi 模块 TCP 8080 控制链路、步进输出、原始报文日志。" />
                                             <TextBlock Margin="0,9,0,0" Text="未实现" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource InkBrush}" />
                                             <TextBlock Margin="0,4,0,0" FontSize="12" LineHeight="19" TextWrapping="Wrap"
                                                        Text="固件/Logo 刷写、WiFi 配网、RS485 多机、厂家校准与在线升级。" />
@@ -2244,10 +2253,10 @@
                                         </Border>
                                         <StackPanel Grid.Column="1" Margin="17,0,0,0">
                                             <TextBlock Text="DC Power Controller" Style="{StaticResource PageTitle}" FontSize="23" />
-                                            <TextBlock Text="RD6012P Control Suite · 独立重写版本 1.4.0" Foreground="{StaticResource AccentBrush}"
+                                            <TextBlock Text="RD6012P Control Suite · 独立重写版本 1.5.0" Foreground="{StaticResource AccentBrush}"
                                                        FontSize="13" FontWeight="SemiBold" Margin="0,4,0,0" />
                                             <TextBlock Margin="0,10,0,0" FontSize="12.5" LineHeight="21" TextWrapping="Wrap"
-                                                       Text="这是根据 RidenPowerSupply v1.0.0.19 的串口协议与行为重新编写的客户端，不是官方软件。1.4 新增电池体检：按电池类型与自身历史基线筛查快升压、充电无进展、充入偏少和充电后掉电快。项目不包含、不调用也不分发原程序的二进制、图片、字体或代码。" />
+                                                       Text="这是根据 RidenPowerSupply v1.0.0.19 的串口协议与行为重新编写的客户端，不是官方软件。1.5 新增 WiFi 无线控制：监听 TCP 8080，接收原厂 WiFi 模块主动连接后复用同一套 Modbus 控制。项目不包含、不调用也不分发原程序的二进制、图片、字体或代码。" />
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -2327,7 +2336,7 @@
                                         <StackPanel>
                                             <TextBlock Text="范围与已知限制" Style="{StaticResource SectionTitle}" FontSize="16" />
                                             <TextBlock Margin="0,11,0,0" FontSize="12.5" LineHeight="22" TextWrapping="Wrap"
-                                                       Text="— 已在实体 RD6012P 上验证连接、身份与只读状态；保护触发、充电截止、长时间带载等未做完整硬件验证。&#x0a;— 软件护栏不能替代硬件保护；若 USB 已物理断开，看门狗无法送达关闭命令，请立即手动处理。&#x0a;— 电池体检是基于同档案自身基线的行为筛查，不是内阻仪或容量测试；快升压和掉电快需至少 2 次历史基线，SoH 仍需要受控容量测试与外部电子负载。&#x0a;— 不提供固件或开机 Logo 刷写，也暂不包含 WiFi 配网、RS485 多机扫描、厂家校准和在线升级。&#x0a;— 1.4 使用单一浅色主题；带载前请核对读数、保护极性与设定值。" />
+                                                       Text="— 已在实体 RD6012P 上验证 USB 连接、身份与只读状态；WiFi 模块真机连接、保护触发、充电截止、长时间带载等未做完整硬件验证。&#x0a;— 软件护栏不能替代硬件保护；若 USB 或 WiFi 连接断开，看门狗可能无法送达关闭命令，请立即手动处理。&#x0a;— 电池体检是基于同档案自身基线的行为筛查，不是内阻仪或容量测试；快升压和掉电快需至少 2 次历史基线，SoH 仍需要受控容量测试与外部电子负载。&#x0a;— 不提供固件或开机 Logo 刷写；WiFi 配网（ESP-Touch）仍使用原厂工具/设备流程，RS485 多机扫描、厂家校准和在线升级仍未实现。&#x0a;— 1.5 使用单一浅色主题；带载前请核对读数、保护极性与设定值。" />
                                         </StackPanel>
                                     </Border>
                                 </Grid>

@@ -12,8 +12,8 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>DC-PowerController</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.4.0</Version>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.5.0</Version>
+    <FileVersion>1.5.0.0</FileVersion>
     <Product>DC Power Controller</Product>
     <Description>RD6012P compatible independent serial power supply controller</Description>
     <Authors>DC Power Controller contributors</Authors>

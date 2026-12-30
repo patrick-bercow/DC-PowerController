@@ -1,6 +1,6 @@
 # RidenPowerSupply v1.0.0.19 逆向与兼容性记录
 
-本文记录 DC Power Controller 1.4.0 的分析基线、协议结论、实现范围和验证结果。目标是做出一个可维护的独立客户端，而不是复制原程序的混淆代码或受版权保护的资源。新版界面设计见 [DESIGN.md](DESIGN.md)。
+本文记录 DC Power Controller 1.5.0 的分析基线、协议结论、实现范围和验证结果。目标是做出一个可维护的独立客户端，而不是复制原程序的混淆代码或受版权保护的资源。新版界面设计见 [DESIGN.md](DESIGN.md)。
 
 ## 1. 分析对象
 
@@ -161,6 +161,9 @@ RD6012P 的 `[3..4]` 应为 `EA DD`（60125）。固件原始值 119 显示成 `
 - 1.4 新增 `BatteryProfile` / `BatteryProfileService`（`battery-profiles.json`）与 `BatteryHealthAnalyzer`：用户填写化学体系、串并数、标称容量、充电截止电压和推荐电流；会话用 `BatteryProfileId`/`BatteryProfileName` 关联档案（SQLite 旧 `Sessions` 表自动补列）。
 - 1.4 的行为筛查只读会话采样：CC 段电池电压线性回归斜率除以平均充电电流；积分充入 Ah/Wh；充电后输出关闭且电池仍连接时跳过 120 s 极化缓冲，至少 60 s 稳定期计算静置压降 V/h。最早的 2–3 次同档案有效充电作为固定基线，比较快升压（>1.25× 中位数）、充入偏少（<0.80× 且起始电压相近）、充入后压降快（>中位数+max(0.02, 50%)）；不依赖基线的“充电无进展”和“充电中电压下降”分别按 10/30 分钟窗口与 0.05 V 阈值判断。规则公开于 [BATTERY_HEALTH.md](BATTERY_HEALTH.md)，不调用 AI 或云端，不下发任何控制命令。
 - 1.4 不估计电芯内阻，不输出 SoH 百分比。它把用户提出的“一充就上来/充不上/充完掉电快”作为端电压的行为表现，并明确静置压降需实际硬件确认输出关闭后的电池遥测持续刷新；没有数据时只能报告“缺少静置数据”。模拟器的普通假负载会话不连接电池端子，电池体检测试使用合成样本。
+- 1.5 新增 `WifiServerTransport`（`ISerialTransport`）：在本地 TCP 8080 监听并接受 RD6012P 原厂 WiFi 模块（模块是 TCP 客户端）的连接，连接后原样传 Modbus RTU 帧，复用 `RidenClient` 与上层功能；`SimulatedWifiModule` 提供本地回环验证。
+- 原厂 `MainWindow` 的 WiFi 逻辑印证了该结构：`JoO6JXP4Zy` 绑定/监听 TCP 8080，`ClientAccepted` 将同一局域网的入站连接加入 `DDR26NPpc9`，WiFi 模式下 `SendPortData` 向这些 socket 发送与串口相同的带 CRC Modbus 请求；`EC9rQJJ9us` 绑定 UDP 18266 接收 11 字节 IP 包，配网流程通过 UDP 7001 广播编码（ESP-Touch / AirKiss 风格）；`WifiNetWorkWindow` 是配网 UI。1.5 只重做已配网模块的 TCP 控制接入，ESP-Touch 配网仍未实现。
+- 1.5 的真机边界：开发机从 UDP 18266 / TCP 8080 被动监听 25 秒未收到模块数据，且 Wi-Fi 网络配置为 Public、未发现 8080 入站放行规则；这不能证明模块不存在或不工作（可能设备通信接口仍是 USB，或入站被防火墙丢弃）。因此 WiFi 真机验证需先按 [WIFI.md](WIFI.md) 切设备接口、重启并允许防火墙；1.5 只完成本机回环模拟验证。
 
 ### 电池充电功能的证据边界
 
@@ -170,7 +173,7 @@ RD6012P 的 `[3..4]` 应为 `EA DD`（60125）。固件原始值 119 显示成 `
 
 ## 5. 验证记录
 
-### 自动化测试（37 项）
+### 自动化测试（40 项）
 
 `tests/Riden.Core.Tests`：
 
@@ -197,12 +200,13 @@ RD6012P 的 `[3..4]` 应为 `EA DD`（60125）。固件原始值 119 显示成 `
 - 1.4 电池档案：JSON 往返、默认化学体系、3S1P/容量显示摘要与独立复制；
 - 1.4 电池体检：无基线时识别充电无进展（高）；基线不足返回“建立基线中”；同基线行为返回“未见明显异常”；快升压并伴随充入偏少；充后静置压降快且 V/h 与稳定期正确；起始电压显著不同时不误报容量异常；
 - 1.4 SQLite 旧 `Sessions` + `Samples` 表迁移后 `BatteryProfileId/Name` 往返与按档案查询基线。
+- 1.5 `WifiTransportTests`：真实 `WifiServerTransport` + `RidenClient` + `SimulatedWifiModule` 回环，完成握手/型号识别/批量设定/状态读取；8080 被占用时报“无法监听”；无模块连入时按 1 秒超时并给出排查信息。
 
-测试结果：**37/37 通过**（.NET 8.0.428，Windows x64，2026-12-21）。
+测试结果：**40/40 通过**（.NET 8.0.428，Windows x64，2026-12-30）。
 
 ### 新版 UI 的离屏渲染与交互验证
 
-1.4 界面使用一个临时的 WPF 快照 harness（置于被忽略的 `.tools/UiSnapshot`，不属于发布包）验证：创建真实 `App` 与 `MainWindow`，将数据目录指向隔离的临时目录，将窗口显示在屏幕外，再通过 `RenderTargetBitmap` 输出界面截图。核心交互不是直接改 ViewModel，而是设置真实 `VoltageSetBox.Text` / `CurrentSetBox.Text`，触发 `Button.Click` 路由事件，并让 WPF 绑定、异步命令、SQLite 与模拟器协议照常执行。
+1.5 界面使用一个临时的 WPF 快照 harness（置于被忽略的 `.tools/UiSnapshot`，不属于发布包）验证：创建真实 `App` 与 `MainWindow`，将数据目录指向隔离的临时目录，将窗口显示在屏幕外，再通过 `RenderTargetBitmap` 输出界面截图。核心交互不是直接改 ViewModel，而是设置真实 `VoltageSetBox.Text` / `CurrentSetBox.Text`，触发 `Button.Click` 路由事件，并让 WPF 绑定、异步命令、SQLite 与模拟器协议照常执行。
 
 验证结果：
 
@@ -214,7 +218,8 @@ RD6012P 的 `[3..4]` 应为 `EA DD`（60125）。固件原始值 119 显示成 `
 6. **响应式**：在最小尺寸 1240 × 720 下，总览的实时读数、设定卡片和图表保持完整，右栏出现独立滚动条；在 1360 × 860 下右栏完整展开。
 7. **1.3 分析工作台**：隔离数据目录预置 3 条会话（5V 基线、5V 夜间批次、3S 锂电池充电观察）。选择夜间批次与基线 + 5V 判定规格得到：`正常`、`通过`、3 项检查（Cpk 16.67）、6 项基线比较（能量 0.019 Wh 对 0.015 Wh，高于基线 27.3%）、1 条温升提示（28°C→53°C，+25°C）。选择锂电池会话与 3S 充电判定规格得到：`充电观察：趋势可供参考`、充入 `0.0108 Ah / 0.1321 Wh`、电压 `11.90→12.48 V`、探头峰值 `36.0°C`、测试判定通过；界面显示不能判定 SoH。
 8. **1.4 电池体检**：隔离数据预置 `3S 2.5Ah NMC 测试电池` 档案、2 条同档案基线（充电 900/860 s，静置 300 s）和 1 条“快升压/掉电快观察”会话（充电 480 s，静置 300 s）。页面 `需关注`；CC 升压 100.0 mV/(min·A) 对基线中位数 54.6（约高 83%）；充入 0.1333 Ah 对基线中位数 0.2444 Ah（−45%）；静置压降 +1.20 V/h 对基线中位数 0.18 V/h；3 条带数值证据的发现；参考基线 2 次；电池档案对话框渲染为 540×581。
-9. **核心自动化测试**：Release 下 37/37 通过（包括量程切换保留 1.250 A、预设读写/应用、输出开关、程序取消关闭输出、看门狗/会话/SQLite、测试规格、分析规则、电池充电观察、电池档案与行为筛查、旧库迁移）。
+9. **1.5 WiFi 回环**：独立 `--wifi-sim` harness 通过真实 `MainViewModel.ConnectWifiAsync()` 监听 TCP 8080；`SimulatedWifiModule` 作为 TCP 客户端连入，完成握手和轮询，界面显示 `connected=True, isWifi=True, badge=WiFi 设备在线, mode=WiFi · RD6012P`，生成 `wifi-connected.png`。默认 harness 仍验证全部 8 个工作区、分析与电池体检。
+10. **核心自动化测试**：Release 下 40/40 通过（包括量程切换保留 1.250 A、预设读写/应用、输出开关、程序取消关闭输出、看门狗/会话/SQLite、测试规格、分析规则、电池充电观察、电池档案与行为筛查、旧库迁移、WiFi TCP 回环）。
 
 验证用的界面截图位于 [screenshots/](screenshots/)，设计决策见 [DESIGN.md](DESIGN.md)。
 
@@ -227,7 +232,7 @@ RD6012P 的 `[3..4]` 应为 `EA DD`（60125）。固件原始值 119 显示成 `
 ## 6. 明确未实现的功能
 
 - 固件升级（`upfirm`、FC16 进入 Bootloader）与开机 Logo 升级（`uplogo`、图像处理）。
-- WiFi 配网（原程序 `WifiNetWorkWindow`、UDP 广播/本地 IP 注入）。
+- ESP-Touch WiFi 配网（原程序 `WifiNetWorkWindow`、UDP 18266 接收、UDP 7001 广播/本地 IP 注入）。1.5 已实现已配网模块的 TCP 8080 控制接入，但不实现配网本身。
 - RS485 多从站扫描、多机表格、多机自定义与快捷设定。
 - 厂家校准值读写、被动/主动校准流程。
 - 软件在线更新与官网版本检查。

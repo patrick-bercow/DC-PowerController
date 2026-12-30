@@ -45,11 +45,11 @@ gh repo create patrick-bercow/DC-PowerController --public --source . --remote or
 
 ## 4. 发布第一个版本
 
-版本号位于 `src/Riden.Desktop/Riden.Desktop.csproj` 的 `Version` / `FileVersion`（当前 1.4.0）。`CHANGELOG.md` 已写明 1.4.0。
+版本号位于 `src/Riden.Desktop/Riden.Desktop.csproj` 的 `Version` / `FileVersion`（当前 1.5.0）。`CHANGELOG.md` 已写明 1.5.0。
 
 ```powershell
-git tag -a v1.4.0 -m "DC Power Controller 1.4.0"
-git push origin v1.4.0
+git tag -a v1.5.0 -m "DC Power Controller 1.5.0"
+git push origin v1.5.0
 ```
 
 推送 tag 后，`.github/workflows/release.yml` 会：
@@ -57,7 +57,7 @@ git push origin v1.4.0
 - 运行核心测试；
 - 发布 Windows x64 自包含单文件；
 - 生成 `SHA256SUMS.txt` 与 zip；
-- 创建 GitHub Release 并附加 `DC-PowerController.exe`、`SHA256SUMS.txt`、`DC-PowerController-v1.4.0-win-x64.zip`。
+- 创建 GitHub Release 并附加 `DC-PowerController.exe`、`SHA256SUMS.txt`、`DC-PowerController-v1.5.0-win-x64.zip`。
 
 发布后从 Release 下载 zip，核对 `SHA256SUMS.txt`，在干净的 Windows 用户目录启动一次，确认版本与窗口正常。
 

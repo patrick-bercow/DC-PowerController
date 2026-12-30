@@ -207,6 +207,12 @@ public partial class MainWindow : Window
         await RunSafeAsync(() => _vm.ConnectSimulatorAsync(), "启动模拟器失败");
     }
 
+    private async void WifiConnectButton_Click(object sender, RoutedEventArgs e)
+    {
+        OutputChart.Clear();
+        await RunSafeAsync(() => _vm.ConnectWifiAsync(), "WiFi 连接失败");
+    }
+
     private async void HeaderDisconnectButton_Click(object sender, RoutedEventArgs e)
     {
         await RunSafeAsync(async () =>

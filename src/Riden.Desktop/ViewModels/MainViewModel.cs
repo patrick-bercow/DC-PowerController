@@ -158,15 +158,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 OnPropertyChanged(nameof(IsSerialConfigEnabled));
                 OnPropertyChanged(nameof(CanControl));
+                OnPropertyChanged(nameof(SimulatorButtonEnabled));
+                OnPropertyChanged(nameof(WifiConnectButtonEnabled));
             }
         }
     }
     public bool IsSerialConfigEnabled => !_isConnected && !_isBusy;
     public bool ConnectButtonEnabled => !_isBusy;
     public bool SimulatorButtonEnabled => !_isConnected && !_isBusy;
+    public bool WifiConnectButtonEnabled => !_isConnected && !_isBusy;
     public string ConnectButtonText => _isConnected ? "断开连接" : "连接设备";
-    public string ConnectionBadgeText => _isConnected ? (_isSimulated ? "模拟设备在线" : "设备在线") : "未连接";
-    public string ModeBadgeText => _isSimulated ? "SIM · RD6012P" : (_device?.Product.Name ?? "RD 系列");
+    public string ConnectionBadgeText => _isConnected ? (_isSimulated ? "模拟设备在线" : _isWifi ? "WiFi 设备在线" : "设备在线") : "未连接";
+    public string ModeBadgeText => _isSimulated ? "SIM · RD6012P" : _isWifi ? "WiFi · RD6012P" : (_device?.Product.Name ?? "RD 系列");
     public bool CanControl => _isConnected && !_isProgramRunning && !_isBusy;
 
     public string StatusMessage
@@ -414,10 +417,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private async Task ConnectCoreAsync(
         ISerialTransport transport, string portName, int baud, byte address, bool simulated,
-        RidenSimulator? simulator = null)
+        RidenSimulator? simulator = null, bool wifi = false)
     {
         IsBusy = true;
-        StatusMessage = simulated ? "正在启动内置 RD6012P 模拟器…" : $"正在连接 {portName} · {baud} bps · 地址 {address:000}…";
+        StatusMessage = simulated
+            ? "正在启动内置 RD6012P 模拟器…"
+            : wifi
+                ? $"正在监听 TCP 8080，等待 WiFi 模块连接（最多 30 秒）· 地址 {address:000}…"
+                : $"正在连接 {portName} · {baud} bps · 地址 {address:000}…";
         var client = new RidenClient(transport);
         client.WireLogged += OnWireLogged;
         try
@@ -441,6 +448,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             DeviceModelId = info.ProductId.ToString(CultureInfo.InvariantCulture);
             BrightnessValue = info.Brightness;
             _isSimulated = simulated;
+            _isWifi = wifi;
             _isConnected = true;
             _device = info;
             VoltageSetEditText = FormatVoltage(0);
@@ -453,15 +461,20 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             IsCurrentDirty = false;
             SetIdleStatusText();
             SaveSettings();
+            var wifiRemote = (transport as WifiServerTransport)?.RemoteAddress;
             AddInfoLog(simulated
                 ? $"模拟器已启动：{info.Product.Name}，序列号 {info.SerialNumber}，固件 {info.FirmwareText}。"
-                : $"已连接：{info.Product.Name}，序列号 {info.SerialNumber}，固件 {info.FirmwareText}。");
+                : wifi
+                    ? $"WiFi 模块已连接：{info.Product.Name}，序列号 {info.SerialNumber}，固件 {info.FirmwareText}，模块地址 {wifiRemote}。"
+                    : $"已连接：{info.Product.Name}，序列号 {info.SerialNumber}，固件 {info.FirmwareText}。");
             OnPropertyChanged(nameof(ModeBadgeText));
             StartActiveSession(info);
             StartPolling(client);
             StatusMessage = simulated
                 ? $"模拟器在线 · {info.Product.Name} · 每秒采样"
-                : $"设备在线 · {portName} · {baud} bps · 地址 {address:000}";
+                : wifi
+                    ? $"WiFi 设备在线 · {info.Product.Name} · 模块 {wifiRemote} · 地址 {address:000} · 每秒采样"
+                    : $"设备在线 · {portName} · {baud} bps · 地址 {address:000}";
         }
         catch
         {
@@ -472,6 +485,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             _simulator = null;
             _isConnected = false;
             _isSimulated = false;
+            _isWifi = false;
             SetIdleStatusText();
             throw;
         }
@@ -510,6 +524,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _simulator = null;
         _isConnected = false;
         _isSimulated = false;
+        _isWifi = false;
         _lastStatus = null;
         ResetDeviceDisplay();
         AddInfoLog("已断开连接。");
@@ -574,6 +589,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _simulator = null;
         _isConnected = false;
         _isSimulated = false;
+        _isWifi = false;
         _lastStatus = null;
         ResetDeviceDisplay();
         StatusMessage = $"连接丢失：{message}";
@@ -1136,10 +1152,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(IsSimulated));
+        OnPropertyChanged(nameof(IsWifi));
         OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(IsSerialConfigEnabled));
         OnPropertyChanged(nameof(ConnectButtonEnabled));
         OnPropertyChanged(nameof(SimulatorButtonEnabled));
+        OnPropertyChanged(nameof(WifiConnectButtonEnabled));
         OnPropertyChanged(nameof(ConnectButtonText));
         OnPropertyChanged(nameof(ConnectionBadgeText));
         OnPropertyChanged(nameof(ModeBadgeText));

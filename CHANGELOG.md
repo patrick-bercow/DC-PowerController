@@ -2,6 +2,18 @@
 
 本项目遵循近似 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式；版本号使用语义化版本。历史条目按项目实际开发顺序整理。
 
+## [1.5.0] - 2026-12-30
+
+### Added
+- WiFi 无线控制：`WifiServerTransport` 监听 TCP 8080，接收原厂 WiFi 模块（TCP 客户端）连接，并以与 USB 串口相同的 Modbus RTU 字节流复用现有 `RidenClient`、安全护栏、看门狗、会话、分析与电池体检。
+- “运行总览”连接卡片新增 **连接 WiFi 模块** 按钮、本机 IPv4/8080 提示与 30 秒等待指引；连接后显示 `WiFi 设备在线` / `WiFi · RD6012P`。
+- `SimulatedWifiModule` 回环模拟模块与 3 项 `WifiTransportTests`（握手/读写、端口占用报错、超时排查）。
+- 新增 [docs/WIFI.md](docs/WIFI.md)：使用步骤、防火墙/配网/Server IP 排查、协议依据与安全边界。
+
+### Notes
+- 本次未重做 ESP-Touch 配网；仅支持已配网模块的控制接入。
+- 已完成本地回环验证，尚未完成真实 WiFi 模块/WiFi 模式真机验证；需要设备切到 WiFi 接口、重启并允许 Windows 防火墙 TCP 8080 入站。
+
 ## [1.4.0] - 2026-12-21
 
 ### Added
